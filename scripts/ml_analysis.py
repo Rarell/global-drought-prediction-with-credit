@@ -2987,6 +2987,7 @@ if __name__ == '__main__':
     if args.appendix_figure:
         from pyhdf.SD import SD, SDC
         from netCDF4 import Dataset
+        import pandas as pds
 
         # Collect the land cover type data
         file = SD('../../modis/raw/MCD12C1.A2022001.061.2023244164746.hdf', SDC.READ)
@@ -3057,7 +3058,7 @@ if __name__ == '__main__':
         # plt.subplots_adjust(hspace = -0.60)
 
         # Define a function to determine metrics for stiping artifacts
-        def stripe_metrics(variable, lat = None, latitude_weights = 1, kmin = 1):
+        def stripe_metrics(variable, latitude_weights = 1, kmin = 1):
             """
             Determine metrics for striping artifacts based on 2D FFTs
             Vertical stripes put energy in kx = 0 at ky >= kmin.
@@ -3077,9 +3078,9 @@ if __name__ == '__main__':
                 latitude_weights = np.ones((I, J)) * latitude_weights
 
             # Longitude-mean column profile vs total
-            var0 = variable - variable.mean(axis = -1, keepdims = True)
-            column = (var0 * latitude_weights[None,:]).sum(axis = 1)
-            amp_t = np.sqrt(column ** 2).mean(axis = -1)
+            var0 = variable - variable.mean(axis = 1, keepdims = True)
+            column = (var0 * latitude_weights[None,:]).sum(axis = -1)
+            amp_t = np.sqrt(column ** 2).mean(axis = 1)
             tot_t = np.sqrt(((var0**2) * latitude_weights[None,:]).sum(axis = (1, 2))) / J
 
             # 2D Spectrum (weight applied before FFT)
@@ -3087,10 +3088,11 @@ if __name__ == '__main__':
 
             F = np.abs(np.fft.fft2(var_weighted)) ** 2
             F[:,0,0] = 0
-            kx = np.abs(np.fft.fftfreq(J) * J)
+            ky = np.abs(np.fft.fftfreq(I) * I)
             tot = F.sum(axis = (1, 2))
+            print((ky > kmin).shape)
             # Determine vertical striping power 
-            stripe = F[:,0,:][:,kx > kmin].sum(axis = -1)
+            stripe = F[:,:,0][:,ky > kmin].sum(axis = -1)
 
             frac_t = np.where(tot > 0, stripe / tot, np.nan)
 
@@ -3118,8 +3120,8 @@ if __name__ == '__main__':
 
             directories = glob('%s/%s/forecasts/*'%(args.prediction_path, experiment), recursive = True)
             directories = new_sort(directories)[:-1]
-            striping_ratio = []; striping_fraction = []; striping_ampt = []; mr = []; dpr = []
-            for direct in tqdm(directories, desc = "Evaluating striping artifacts and residuals"):
+            striping_ratio = []; striping_fraction = []; striping_amp = []; mr = []; dpr = []
+            for direct in tqdm(directories[:10], desc = "Evaluating striping artifacts and residuals"):
                 filenames = glob('%s/*'%direct, recursive = True)
                 sm = []; sp = []; q = []; e = []; tp = []
                 for file in np.sort(filenames):
@@ -3133,9 +3135,9 @@ if __name__ == '__main__':
                 sm = np.array(sm); q = np.array(q); sp = np.array(sp); e = np.array(e); tp = np.array(tp)
 
                 # Calculate striping metrics
-                striping_metrics = stripe_metrics(sm, lat, latitude_weights)
+                striping_metrics = stripe_metrics(sm, latitude_weights)
                 striping_ratio.append(striping_metrics["stripe_ratio"])
-                striping_ampt.append(striping_metrics["stripe_amp_t"])
+                striping_amp.append(striping_metrics["stripe_amp_t"])
                 striping_fraction.append(striping_metrics["stripe_fraction_t"])
 
                 # Compute residual dry pressure
@@ -3164,12 +3166,12 @@ if __name__ == '__main__':
             print(experiment, dpr_dict.mean(axis = 0))
 
             print(experiment, np.mean(striping_ratio))
-            stripe_ampt_dict = pds.DataFrame(np.array(striping_ampt))
-            stripe_ampt_dict.to_csv('%s/%s/striping_ampt_residuals.csv'%(args.prediction_path, experiment))
-            print(experiment, stripe_ampt.mean(axis = 0))
+            stripe_amp_dict = pds.DataFrame(np.array(striping_amp))
+            stripe_amp_dict.to_csv('%s/%s/striping_ampt_residuals.csv'%(args.prediction_path, experiment))
+            print(experiment, stripe_amp_dict.mean(axis = 0))
             stripe_fraction_dict = pds.DataFrame(np.array(striping_fraction))
             stripe_fraction_dict.to_csv('%s/%s/striping_fraction_residuals.csv'%(args.prediction_path, experiment))
-            print(experiment, stripe_fraction.mean(axis = 0))
+            print(experiment, stripe_fraction_dict.mean(axis = 0))
 
 
             metric_list, clim_list, persist_list = load_metrics(rotations, 
