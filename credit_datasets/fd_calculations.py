@@ -29,7 +29,10 @@ def calculate_climatology(
 
     Inputs:
     :param dataset: Name of the dataset to load evaporation and potential evaporation from (era5 or gldas)
-    :param path_to_data: path to the era5 data.
+    :param path_to_data: Root directory of the selected dataset, ERA5 or GLDAS.
+
+    Outputs:
+    :param result: None. The climatology is written to esr_climatologies.nc under path_to_data.
     '''
     
     # Load test dataset (needs leap year)
@@ -469,6 +472,9 @@ def calculate_sm_percentiles(
     :param level: The soil moisture level being loaded (e.g., 1 = 0 - 7/10 cm, 2 = 7 - 28/10 - 40 cm, etc.)
     :param dataset: Name of the dataset the soil moisture stems from (era5 or gldas)
     :param path_to_data: Directory path to the soil moisture dataset
+
+    Outputs:
+    :param result: None. Percentiles are written to soil_moisture_percentiles_{level}_{year}.nc under path_to_data.
     '''
     
     # Short name, (.nc key) of the soil moisture and percentile variables
@@ -631,6 +637,13 @@ def create_aridity_mask(
     (aridity mask is similar in concept to a land-sea mask, but covers highly arid locations)
 
     NOTE: This function makes some hard assumptions about the paths and filenames for variables
+
+    Inputs:
+    :param dataset: Source of precipitation and potential evaporation. era5 or gldas.
+    :param path_to_data: Root directory of that dataset.
+
+    Outputs:
+    :param result: None. The mask is written to aridity_mask.nc under path_to_data.
     '''
 
     # All the years used for the aridity index calculation

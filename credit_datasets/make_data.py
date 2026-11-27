@@ -1,4 +1,8 @@
-# Script takes netcdf ERA5 files and turn them into zarrs of the desired format for CREDIT test runs
+'''Read netCDF files and write zarr groups in the layout used for CREDIT test runs.
+
+Builds upper-air, surface, dynamic, diagnostic, forcing, static, and
+climatology datasets from the selected years and variable lists.
+'''
 import os
 import numpy as np
 import gc
@@ -101,6 +105,9 @@ def make_climatology_dataset(
     :param make_climatology: Booleaning indicating whether to make the climatology zarr file
     :param make_statistics: Boolean indicating whether to make climate statistics 
                             (overall means and standard deviations)
+
+    Outputs:
+    :param result: None. The climatology zarr and/or statistics files are written.
     '''
 
     # Initialize climatology dataset
@@ -498,6 +505,9 @@ def make_upper_air_dataset(args) -> None:
     :param args: Dictionary of parser arguments specified at the terminal. 
                  Key arguments for this analysis are:
                  --year, --pressure_levels, --reduce_scale, and --upper_air_variables
+
+    Outputs:
+    :param result: None. The upper-air zarr group is written.
     '''
 
     # Initialize the dataset 
@@ -569,6 +579,9 @@ def make_dataset(args, var_type = 'surface') -> None:
                  --dynamic_variables, and --diagnostic_variables 
                  (note of the last three, only one gets used per function call)
     :param var_type: Type of variable list that is being created (surface, dynamic, or diagnostic)
+
+    Outputs:
+    :param result: None. The zarr group for var_type is written.
     '''
 
     # Define the variables to be loaded and processed
@@ -723,6 +736,9 @@ def make_forcing_dataset(args) -> None:
     :param args: Dictionary of parser arguments specified at the terminal. 
                  Key arguments for this analysis are:
                  --years, --forcing_variables, --reduce_scale, and --datasets
+
+    Outputs:
+    :param result: None. The forcing zarr group is written.
     '''
 
     # Initialize dataset
@@ -868,9 +884,13 @@ def make_static_dataset(args) -> None:
     Make the static dataset; has no time dimension 
     (for static variables like land-sea mask, vegetation and soil types, etc.)
 
+    Inputs:
     :param args: Dictionary of parser arguments specified at the terminal. 
                  Key arguments for this analysis are:
                  --years, --pressure_levels, --reduce_scale, and --static_variables
+
+    Outputs:
+    :param result: None. The static zarr group is written.
     '''
     # Load in a test dataset
     year = 2012
@@ -1016,7 +1036,12 @@ def make_static_dataset(args) -> None:
 
 def create_parser():
     '''
-    Create an argument parser
+    Create the command-line parser for building the CREDIT datasets.
+
+    This function takes no arguments.
+
+    Outputs:
+    :param parser: ArgumentParser for the dataset build, including years, variable lists, and which dataset types to make.
     '''
     # Parse the command-line arguments
     parser = argparse.ArgumentParser(description='Data preprocessing', fromfile_prefix_chars='@')

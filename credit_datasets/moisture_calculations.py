@@ -143,7 +143,7 @@ def calculate_q_surface(
     Calculate specific humidity, q (kg kg^-1), from the dewpoint temperature (K) and pressure (Pa)
     
     Inputs:
-    :paran dewpoint: Input dewpoint temperature (np.ndarray with shape time x lat x lon)
+    :param dewpoint: Input dewpoint temperature (np.ndarray with shape time x lat x lon)
     :param pressure: Input pressure (np.ndarray with shape time x lat x lon)
     :param convert_to_celsius: Boolean indicating whether convert dewpoint from Kelvin to Celsius 
                                (required to use empirical CC equation)

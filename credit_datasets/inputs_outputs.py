@@ -70,6 +70,9 @@ def make_zarr_group(
     :param year: Year of data being saved (used to determine the zarr filename)
     :param var_type: Type of data being save (upper_air, surface, dynamic, forcing, diagnostic, static, or climatology)
     :param levels: List of pressure levels being stored if upper air variables is being stored
+
+    Outputs:
+    :param result: None. The zarr group is written and is not returned.
     '''
 
     # Determine the array dimensions based on type of variables 

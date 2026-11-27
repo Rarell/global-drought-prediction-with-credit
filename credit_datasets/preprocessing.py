@@ -228,6 +228,7 @@ def data_loading(
     :param year: The year to load the data for
     :param var: Long name of the variable being loaded
     :param sname: Dictionary key of variable in the .nc files
+    :param datasets: Which sources to use. era5 uses ERA5 only. few also uses GLDAS and climate indices. all adds MODIS and IMERG, and satellite data takes priority over reanalysis for variables they share.
     :param reduce_scale: Boolean indicating whether to reduces spatial scale of data by quarter
     :param level: Index of the elevation level for upper air variables (e.g., if 200 mb is first, its index/level = 0)
 

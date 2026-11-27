@@ -47,7 +47,7 @@ def interpolate_data(
     Load in data from one of the non-ERA5 datasets and intopolate it to the same grid and timescale
     as the ERA5 data
 
-    Input:
+    Inputs:
     :param data_grid: Dictionary containing the ERA5 data for reference, latitude and longitude (keys: lat and lon) 
                       grid to interpolate to, and timestamps (key: time) to interpolate to
     :param data_grid_sname: Key to the ERA5 data in data_grid
@@ -546,7 +546,7 @@ def load_index_data(
     Inputs:
     :param filename: Filename of the .csv containing the climate index
     :param timestamps_prepared: Boolean indicating whether the .csv file already has timestamps in it
-    :param ense: Boolean indicating whether the climate index is ENSO or not
+    :param enso: Boolean indicating whether the climate index is ENSO or not
                  Note ENSO needs to be treated separately since it has SSTs and SSTa's for multiple 
                  regions instead of just one
     :param path: Directory path pointing to the climate index file
@@ -617,8 +617,11 @@ def test_map(
     :param data: Data to be plotted (np.ndarray with shape lat x lon)
     :param lat: Latitude grid of the data (np.ndarray with shape lat x lon)
     :param lon: Longitude grid of the data (np.ndarray with shape lat x lon)
-    :param dates: Array of datetimes corresponding to the timestamps in data (np.ndarray with shape time)
+    :param date: Datetime used in the figure title.
     :param data_name: Full name of the variable being plotted
+
+    Outputs:
+    :param result: None. The map is shown and is not returned.
     '''
     
     # Lonitude and latitude tick information
