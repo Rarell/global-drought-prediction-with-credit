@@ -1,5 +1,12 @@
 
 
+'''Names and plot symbols for CREDIT model inputs and outputs.
+
+INPUT_VARIABLE_NAMES and OUTPUT_VARIABLE_NAMES are the short names used
+in the data. INPUT_VARIABLE_SYMBOLIC_NAMES and OUTPUT_VARIABLE_SYMBOLIC_NAMES
+are the matching matplotlib labels, in the same order.
+'''
+
 INPUT_VARIABLE_NAMES = [
     'u_200mb',
     'u_500mb',

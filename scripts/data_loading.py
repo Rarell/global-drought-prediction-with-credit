@@ -151,12 +151,12 @@ def load_persistence(
 
     Inputs:
     :param var_name: Short name of the variable to load (e.g., the variable key in the zarr file)
+    :param data_type: Zarr group prefix. The file opened is {path}/{data_type}.{year}.zarr.
     :param year: Year value of the start day in the loaded dataset
     :param month: Month value of the start day in the loaded dataset
     :param day: Day value of the start day in the loaded dataset
-    :param Ndays: Number of days to load in the climatology set
+    :param Ndays: Number of days in the persistence forecast
     :param level: Pressure level index for upper air variables (i.e., 0 for 200 mb data, 1 for 500 mb data, None for non-upper air variables)
-    :param clim_year: The year of a dataset the climatology data will be compared to (determines whether to include leap day in loaded climatology data)
     :param type: Type of prediction dataset is for ('running' for the true label one day prior prediction for each respective date similar to climatology, 
                  'standard' for using the same value as the start date for all predictions)
     :param path: Directory path pointing to the true labels

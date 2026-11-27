@@ -7,7 +7,7 @@ overlapping-forecast-window datasets of shape
     (time, number_of_features, forecast_length, latitude, longitude)
  
 A naive i.i.d. bootstrap along the time axis is invalid here for three
-compounding reasons (all three were named by the user driving this):
+compounding reasons:
  
   (a) temporal autocorrelation       -- consecutive time steps are not
                                          independent, so resampling single
@@ -57,8 +57,7 @@ Three bootstrap flavors are implemented (choose via `method`):
                   at the cost of a little extra variance from the random
                   block lengths themselves.
  
-Design choice carried over from this conversation's other large-array work:
-these functions return **index arrays**, not materialized data, so a
+These functions return index arrays, not materialized data, so a
 resample of a huge zarr-backed array never has to exist all at once in RAM.
 `apply_block_bootstrap` is provided to materialize exactly one resample at a
 time via fancy indexing, meant to be called inside your own per-resample
@@ -78,11 +77,18 @@ import numpy as np
 # --------------------------------------------------------------------------- #
  
 def _acf_1d(x: np.ndarray, max_lag: int) -> np.ndarray:
-    """
-    Sample autocorrelation function of a 1-D series, lags 0..max_lag,
-    ignoring NaNs pairwise at each lag (so a few missing values don't
-    poison the whole estimate). acf[0] == 1.0 by construction.
-    """
+    '''
+    Sample autocorrelation of a 1-D series at lags 0 through max_lag.
+
+    NaNs are ignored pairwise at each lag. acf[0] is 1.0 by construction.
+
+    Inputs:
+    :param x: One-dimensional series.
+    :param max_lag: Largest lag to compute. Reduced to one less than the series length when that is shorter.
+
+    Outputs:
+    :param acf: Autocorrelation at each lag, length max_lag + 1.
+    '''
     x = np.asarray(x, dtype=np.float64)
     T = x.shape[0]
     max_lag = min(max_lag, T - 1)
@@ -212,6 +218,16 @@ def effective_sample_size(T: int, decorrelation_timescale: float) -> float:
  
 @dataclass
 class BlockBootstrapDiagnostics:
+    '''
+    Record of the block length and sample-size checks from one bootstrap.
+
+    Attributes:
+    :param block_length_used: Block length used to build the index array.
+    :param n_blocks_per_resample: Number of blocks concatenated into each resample.
+    :param decorrelation_timescale: Estimated decorrelation time, or None when it was not estimated.
+    :param effective_sample_size: T divided by the decorrelation time, or None when that time is unknown.
+    :param warnings: Messages collected while the block length was chosen.
+    '''
     block_length_used: float
     n_blocks_per_resample: int
     decorrelation_timescale: Optional[float] = None
@@ -371,11 +387,18 @@ def block_bootstrap_time_indices(
  
  
 def _starts_to_indices(starts: np.ndarray, block_length: int, T: int, wrap: bool) -> np.ndarray:
-    """
-    Expand an (n_resamples, n_blocks) array of block start positions into an
-    (n_resamples, n_blocks * block_length) array of time indices, then
-    truncate each row to exactly T indices.
-    """
+    '''
+    Expand block start positions into time indices and keep T indices per resample.
+
+    Inputs:
+    :param starts: Block start positions with shape n_resamples x n_blocks.
+    :param block_length: Number of time steps in each block.
+    :param T: Length of the original time axis. Each row is truncated to T indices.
+    :param wrap: When True, indices wrap with modulo T. When False, they are clipped to the ends of the series.
+
+    Outputs:
+    :param indices: Time indices with shape n_resamples x T.
+    '''
     n_resamples, n_blocks = starts.shape
     offsets = np.arange(block_length)
     # shape: (n_resamples, n_blocks, block_length)

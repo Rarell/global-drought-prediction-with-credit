@@ -16,6 +16,22 @@ from temporal_bootstrapping import block_bootstrap_time_indices
 from utils import subset_data
 
 def load_lat_weights(filename = "lat_and_lons.nc", path = "../../credit_datasets", subset = None):
+    '''
+    Load cosine latitude weights, plus the latitude and longitude vectors.
+
+    Weights are cos(latitude), divided by their mean, and repeated along longitude.
+    filename is on the signature, but the file opened is always lat_and_lons.nc under path.
+
+    Inputs:
+    :param filename: Name kept on the signature. The file read is lat_and_lons.nc.
+    :param path: Directory that contains lat_and_lons.nc.
+    :param subset: Region name passed to subset_data. None keeps the global grid.
+
+    Outputs:
+    :param latitude_weights: Weights with shape lat x lon, or the subset of that grid.
+    :param latitude: Latitude vector read from the file.
+    :param longitude: Longitude vector read from the file.
+    '''
 
     # Load the latitude weights
     with Dataset('%s/lat_and_lons.nc'%path, 'r') as nc:
@@ -78,7 +94,7 @@ def calculate_metric(
     :param path: Directory path to where the true label, masks, and latitude weights are stored
 
     Outputs:
-    :param var_metric: List containing calculated performance metric for each time step in variable (i.e., len(var_metrics) = variable.shape[0])
+    :param var_metric: List containing calculated performance metric for each time step in variable (i.e., len(var_metric) = variable.shape[0]). Only var_metric is returned.
     '''
 
     # Load the true labels
@@ -232,6 +248,7 @@ def calculate_acc(
     :param ytrue: True labels for a variable (must be the same shape as pred)
     :param latitude_weights: Latitude weights to apply during calculation (must be the same shape as pred and ytrue; default to scalar 1 for no modification)
     :param var_weights: Variable or sample weights to apply during calculation (must be the same shape as pred; default to scalar 1 for no modification)
+    :param axis: Axis or axes passed to the sum. None reduces over the whole array.
 
     Outputs:
     :param acc: Calculated ACC value between pred and ytrue
@@ -287,6 +304,7 @@ def calculate_mae(
     :param ytrue: True labels for a variable (must be the same shape as pred)
     :param latitude_weights: Latitude weights to apply during calculation (must be the same shape as pred and ytrue; default to scalar 1 for no modification)
     :param var_weights: Variable or sample weights to apply during calculation (must be the same shape as pred; default to scalar 1 for no modification)
+    :param axis: Axis or axes passed to the mean. None reduces over the whole array.
 
     Outputs:
     :param mae: Calculated MAE value between pred and ytrue
@@ -328,6 +346,7 @@ def calculate_mse(
     :param ytrue: True labels for a variable (must be the same shape as pred)
     :param latitude_weights: Latitude weights to apply during calculation (must be the same shape as pred and ytrue; default to scalar 1 for no modification)
     :param var_weights: Variable or sample weights to apply during calculation (must be the same shape as pred; default to scalar 1 for no modification)
+    :param axis: Axis or axes passed to the mean. None reduces over the whole array.
 
     Outputs:
     :param mse: Calculated MSE value between pred and ytrue
@@ -369,6 +388,7 @@ def calculate_rmse(
     :param ytrue: True labels for a variable (must be the same shape as pred)
     :param latitude_weights: Latitude weights to apply during calculation (must be the same shape as pred and ytrue; default to scalar 1 for no modification)
     :param var_weights: Variable or sample weights to apply during calculation (must be the same shape as pred; default to scalar 1 for no modification)
+    :param axis: Axis or axes passed to the mean inside the square root. None reduces over the whole array.
 
     Outputs:
     :param rmse: Calculated RMSE value between pred and ytrue
@@ -586,6 +606,7 @@ def calculate_rpc(
     Inputs:
     :param obs: List/array of observation values for a variable
     :param pred: List/array of model predictions for a variable
+    :param latitude_weights: Weights used in the covariance and in the error variance. Scalar 1 leaves the calculation unweighted. An array is broadcast to obs.
 
     Outputs:
     :param rpc: The RPC value comparing obs and pred

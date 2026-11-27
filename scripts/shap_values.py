@@ -23,7 +23,7 @@ same "break the link" move that permutation importance uses.
 The scalar value function is, by default, the model output averaged over
 all non-batch dimensions (mode="prediction"), or the per-sample squared
 error (mode="error"). Choose the output with output_channels and region
-(same arguments as in feature_importance.permutation_importance), or pass
+(same arguments as permutation_importance), or pass
 your own value_fn(y_pred, y_true) -> (batch,) tensor.
  
 How to read it
@@ -69,6 +69,20 @@ from feature_importance import (
  
 @dataclass
 class ShapResult:
+    '''
+    Shapley values for one call to shapley_values.
+
+    Attributes:
+    :param group_names: Player names, one per column of shap_values.
+    :param shap_values: Shapley values with shape n_explain x n_groups.
+    :param mc_stderr: Sampling error of each value, same shape as shap_values.
+    :param sample_index: Pool index of each explained sample.
+    :param f_x: Value function at each explained sample.
+    :param f_background_mean: Mean value function over the backgrounds for that sample.
+    :param mean_abs: Mean absolute Shapley value of each group.
+    :param mean_signed: Mean signed Shapley value of each group.
+    :param elapsed_seconds: Wall time of the call.
+    '''
     group_names: List[str]
     shap_values: np.ndarray            # (n_explain, G)
     mc_stderr: np.ndarray              # (n_explain, G) sampling error of each value
@@ -81,9 +95,27 @@ class ShapResult:
  
  
 class _CpuPool:
-    """All samples from a dataloader, cached once on the CPU."""
+    '''
+    All samples from a dataloader, cached once on the CPU.
+
+    Attributes:
+    :param xs: Input batches, detached and moved to CPU.
+    :param ys: Target batches, detached and moved to CPU.
+    :param cum: Cumulative sample counts, used to map a flat index to a batch.
+    :param total: Number of cached samples.
+    '''
  
     def __init__(self, dataloader, max_cache_batches=None):
+        '''
+        Read the dataloader once and keep the tensors on CPU.
+
+        Inputs:
+        :param dataloader: Iterable of (x, y) batches.
+        :param max_cache_batches: Stop after this many batches. None reads the whole loader.
+
+        Outputs:
+        :param result: None.
+        '''
         self.xs, self.ys = [], []
         for i, (x, y) in enumerate(dataloader):
             if max_cache_batches is not None and i >= max_cache_batches:
@@ -95,16 +127,46 @@ class _CpuPool:
         self.total = int(self.cum[-1])
  
     def get(self, g: int):
+        '''
+        Return one cached sample as a length-1 batch.
+
+        Inputs:
+        :param g: Flat sample index into the cached pool.
+
+        Outputs:
+        :param x: Input sample with a batch axis of length 1.
+        :param y: Target sample with a batch axis of length 1.
+        '''
         b = int(np.searchsorted(self.cum, g, side="right") - 1)
         w = int(g - self.cum[b])
         return self.xs[b][w:w + 1], self.ys[b][w:w + 1]
  
  
 def _mean_value(y_pred, y_true):
+    '''
+    Average the prediction over every axis except the batch.
+
+    Inputs:
+    :param y_pred: Model prediction. The first axis is the batch.
+    :param y_true: Target. Not used.
+
+    Outputs:
+    :param value: Mean of each sample, shape (batch,).
+    '''
     return y_pred.reshape(y_pred.shape[0], -1).mean(dim=1)
  
  
 def _error_value(y_pred, y_true):
+    '''
+    Mean squared error of each sample.
+
+    Inputs:
+    :param y_pred: Model prediction. The first axis is the batch.
+    :param y_true: Target, same shape as y_pred.
+
+    Outputs:
+    :param value: Mean squared error of each sample, shape (batch,).
+    '''
     d = y_pred - y_true
     return (d * d).reshape(d.shape[0], -1).mean(dim=1)
  
@@ -140,7 +202,7 @@ def shapley_values(
     Parameters
     ----------
     model, dataloader, variable_names, variable_axis
-        As in feature_importance.permutation_importance. The dataloader may
+        As in permutation_importance. The dataloader may
         be the CreditXYBatches / CachedXY objects used there; all samples are
         cached on the CPU once and used both as explained samples and as
         backgrounds.
@@ -218,7 +280,16 @@ def shapley_values(
     mb_default = G + 1
  
     def values_for(Z, y_e):
-        """Value function for every row of Z (CPU tensor); returns np array."""
+        '''
+        Evaluate the value function on every row of Z.
+
+        Inputs:
+        :param Z: Coalition inputs on CPU, one row per coalition.
+        :param y_e: Target of the explained sample. Repeated to match each micro-batch.
+
+        Outputs:
+        :param values: Value function for each row of Z.
+        '''
         out = []
         mb = micro_batch_size or mb_default
         amp = (
@@ -235,6 +306,16 @@ def shapley_values(
         return np.concatenate(out)
  
     def sl(axis_index, rows=None):
+        '''
+        Build an index tuple that selects axis_index along variable_axis.
+
+        Inputs:
+        :param axis_index: Index or indices taken along the variable axis.
+        :param rows: Optional index for the batch axis. None keeps every row.
+
+        Outputs:
+        :param indexer: Tuple of slices used to index a pooled tensor.
+        '''
         s = [slice(None)] * pool_dim
         s[variable_axis] = axis_index
         if rows is not None:

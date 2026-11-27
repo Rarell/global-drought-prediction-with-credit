@@ -7,7 +7,7 @@ latitude, longitude).
  
 Everything here is written against a *model-agnostic* contract so it works
 whether `model` is a bare nn.Module, a `torch.compile`-wrapped module, or a
-DDP/FSDP-wrapped module (see train.py lines ~255-291):
+DDP/FSDP-wrapped module:
  
     y_pred = model(x)                      # x, y_pred: (B, C, L, H, W)
     metric = metric_fn(y_pred, y_true)     # scalar, lower is "better" by default
@@ -35,7 +35,7 @@ Two complementary methods are provided:
    disagree with permutation importance for strongly nonlinear models --
    treat it as a fast screening tool / sanity check, not a replacement.
 
-3. shapely_values
+3. shapley_values
    -----------------------
    Variable-level Shapley values, estimated by permutation sampling (the same
     idea as shap.PermutationExplainer). The "players" are input variables
@@ -57,7 +57,7 @@ Two complementary methods are provided:
     The scalar value function is, by default, the model output averaged over
     all non-batch dimensions (mode="prediction"), or the per-sample squared
     error (mode="error"). Choose the output with output_channels and region
-    (same arguments as in feature_importance.permutation_importance), or pass
+    (same arguments as permutation_importance), or pass
     your own value_fn(y_pred, y_true) -> (batch,) tensor.
     
     How to read it
@@ -82,7 +82,7 @@ Two complementary methods are provided:
     sits on the CPU, and only micro_batch_size of them are on the GPU at once.
     Start small (n_explain=16, n_permutations=4) and look at mc_stderr.
  
-Both functions are written to bound memory:
+permutation_importance and gradient_sensitivity are written to bound memory:
   - batches are processed one at a time and only scalar/1-D running
     statistics are accumulated (no per-sample predictions are kept),
   - permutation_importance never materializes more than
@@ -94,9 +94,8 @@ Both functions are written to bound memory:
     `cache_batches=False` re-streams from the dataloader every repeat, which
     is slower but safe for large validation sets that do not fit in RAM.
 
-Neither function cares how the batches were produced, so the same
-dataloader built in train.py (`load_dataloader(conf, valid_dataset, ...)`)
-can be passed straight through as `dataloader`.
+The functions do not depend on how the batches were produced, so any
+iterable of (x, y) batches can be passed through as `dataloader`.
 """
  
 from __future__ import annotations
@@ -136,12 +135,18 @@ from credit.models import load_model
 # --------------------------------------------------------------------------- #
  
 def _unwrap_model(model):
-    """
-    Return the "real" module underneath torch.compile / DDP / FSDP wrapping,
-    for the rare cases where importance code needs to inspect the raw module
-    (not needed for a plain forward pass, which works identically on any of
-    the wrapped forms -- this is here mainly for completeness/debugging).
-    """
+    '''
+    Return the module underneath torch.compile, DDP, or FSDP wrapping.
+
+    A plain forward pass works on the wrapped module. This is for code that
+    needs to inspect the original module.
+
+    Inputs:
+    :param model: Module, possibly wrapped by torch.compile, DDP, or FSDP.
+
+    Outputs:
+    :param module: The unwrapped module.
+    '''
     m = model
     # torch.compile wraps the module and exposes the original at ._orig_mod
     if hasattr(m, "_orig_mod"):
@@ -153,7 +158,16 @@ def _unwrap_model(model):
  
  
 def _default_metric_fn(y_pred, y_true):
-    """Mean squared error, reduced to a python float. Lower is better."""
+    '''
+    Mean squared error, reduced to a Python float. Lower is better.
+
+    Inputs:
+    :param y_pred: Model prediction.
+    :param y_true: Target, same shape as y_pred.
+
+    Outputs:
+    :param metric: Scalar mean squared error.
+    '''
     diff = y_pred - y_true
     return float(torch.mean(diff * diff).item())
 
@@ -171,11 +185,22 @@ def _bind_kwargs(fn, kwargs, device):
 
 
 def _select_output_channels(fn, output_channels, output_names, axis, device):
-    """
+    '''
     Wrap fn so it only sees the chosen output channels of y_pred and y_true.
-    `output_channels` may mix integer indices and names (names need
-    `output_names`, the full list of output-channel names in channel order).
-    """
+
+    output_channels may mix integer indices and names. Names need output_names,
+    the full list of output-channel names in channel order.
+
+    Inputs:
+    :param fn: Function of (y_pred, y_true) to wrap.
+    :param output_channels: Channels to keep. None returns fn unchanged.
+    :param output_names: Channel names used when output_channels contains strings.
+    :param axis: Axis of y_pred and y_true that indexes channels.
+    :param device: Device the channel index tensor is placed on.
+
+    Outputs:
+    :param wrapped: fn, or a function that indexes the chosen channels first.
+    '''
     if output_channels is None:
         return fn
     idx = []
@@ -191,6 +216,17 @@ def _select_output_channels(fn, output_channels, output_names, axis, device):
     index = torch.as_tensor(idx, dtype=torch.long, device=device)
  
     def selected(y_pred, y_true, **kw):
+        '''
+        Call fn after keeping only the chosen output channels.
+
+        Inputs:
+        :param y_pred: Model prediction.
+        :param y_true: Target.
+        :param kw: Extra keyword arguments forwarded to fn.
+
+        Outputs:
+        :param value: Return value of fn on the selected channels.
+        '''
         return fn(y_pred.index_select(axis, index), y_true.index_select(axis, index), **kw)
  
     return selected
@@ -221,12 +257,23 @@ def region_from_bounds(lat, lon, lat_range, lon_range):
  
  
 def _select_region(fn, region, spatial_axes, region_kwargs, device):
-    """
-    Wrap fn so it only sees the grid points in `region` = (lat_idx, lon_idx).
-    Keyword arguments named in `region_kwargs` (e.g. "lat_weights") are cut
-    to the same region: a tensor axis whose length equals the full grid's
-    lat (or lon) length is indexed, an axis of length 1 is left alone.
-    """
+    '''
+    Wrap fn so it only sees the grid points in region, a pair of lat and lon indices.
+
+    Keyword arguments named in region_kwargs are cut to the same region.
+    A tensor axis whose length equals the full latitude or longitude length is
+    indexed. An axis of length 1 is left alone.
+
+    Inputs:
+    :param fn: Function of (y_pred, y_true) to wrap.
+    :param region: Pair of latitude and longitude index arrays. None returns fn unchanged.
+    :param spatial_axes: Axes of y_pred that are latitude and longitude.
+    :param region_kwargs: Names of keyword arguments that should be cut to the region.
+    :param device: Device the index tensors are placed on.
+
+    Outputs:
+    :param wrapped: fn, or a function that indexes the region first.
+    '''
     if region is None:
         return fn
     lat_axis, lon_axis = spatial_axes
@@ -235,6 +282,17 @@ def _select_region(fn, region, spatial_axes, region_kwargs, device):
     region_kwargs = tuple(region_kwargs or ())
  
     def _cut(v, H, W):
+        '''
+        Index v down to the stored latitude and longitude indices when its shape matches the full grid.
+
+        Inputs:
+        :param v: Tensor or other value. Non-tensors are returned unchanged.
+        :param H: Full latitude length of the prediction.
+        :param W: Full longitude length of the prediction.
+
+        Outputs:
+        :param cut: v, or v indexed to the region.
+        '''
         if not torch.is_tensor(v):
             return v
         if v.dim() == 1:
@@ -246,6 +304,17 @@ def _select_region(fn, region, spatial_axes, region_kwargs, device):
         return v
  
     def selected(y_pred, y_true, **kw):
+        '''
+        Call fn after keeping only the grid points in the region.
+
+        Inputs:
+        :param y_pred: Model prediction.
+        :param y_true: Target.
+        :param kw: Extra keyword arguments. Names in region_kwargs are cut to the region.
+
+        Outputs:
+        :param value: Return value of fn on the regional fields.
+        '''
         H, W = y_pred.shape[lat_axis], y_pred.shape[lon_axis]
         kw = {k: (_cut(v, H, W) if k in region_kwargs else v) for k, v in kw.items()}
         yp = y_pred.index_select(lat_axis, li).index_select(lon_axis, lo)
@@ -256,7 +325,16 @@ def _select_region(fn, region, spatial_axes, region_kwargs, device):
  
  
 def _iter_batches(dataloader, cached_batches):
-    """Yield batches either from a pre-loaded cache or by re-streaming."""
+    '''
+    Yield batches from a pre-loaded cache, or by walking dataloader when there is no cache.
+
+    Inputs:
+    :param dataloader: Iterable of batches used when cached_batches is None.
+    :param cached_batches: List of batches already loaded. None re-streams dataloader.
+
+    Outputs:
+    :param batch: Each yield is one batch.
+    '''
     if cached_batches is not None:
         for b in cached_batches:
             yield b
@@ -266,12 +344,18 @@ def _iter_batches(dataloader, cached_batches):
  
  
 def _maybe_cache(dataloader, cache_batches, device, max_batches=None):
-    """
-    If cache_batches is True, pull every batch off the dataloader once, move
-    it to `device`, and keep it in a list for reuse across variables/repeats.
-    Only do this for validation sets you know are small -- this is the
-    "trade RAM for speed" option, off by default.
-    """
+    '''
+    Optionally copy the dataloader onto device once so later repeats reuse it.
+
+    Inputs:
+    :param dataloader: Iterable of (x, y) batches.
+    :param cache_batches: When False, return None and leave the loader to be re-streamed.
+    :param device: Device the cached tensors are moved to.
+    :param max_batches: Stop after this many batches. None reads the whole loader.
+
+    Outputs:
+    :param cached: List of (x, y) batches on device, or None when cache_batches is False.
+    '''
     if not cache_batches:
         return None
     cached = []
@@ -283,9 +367,16 @@ def _maybe_cache(dataloader, cache_batches, device, max_batches=None):
 
 
 def _setup_postblock(post_conf):
-    """
-    Setup a postblock for adding physics constraints to predictions
-    """
+    '''
+    Build the mass, water, and energy fixers that should run outside the model.
+
+    Inputs:
+    :param post_conf: Postblock section of the model configuration. activate turns the whole block off. Each fixer is included only when it is activated outside the model.
+
+    Outputs:
+    :param flags: Length-3 list of booleans for mass, water, and energy, or None when postblocks are off.
+    :param postblock: List of fixer objects in that same order, or None when postblocks are off.
+    '''
 
     if post_conf["activate"]:
         flags = [False, False, False]
@@ -319,9 +410,20 @@ def _setup_postblock(post_conf):
 
 
 def _apply_postblock(y_pred, x, flags, postblock):
-    """
-    Apply postblock physics constraints to predictions
-    """
+    '''
+    Apply the mass, water, and energy fixers to a prediction.
+
+    flags[0], flags[1], and flags[2] select postblock[0], postblock[1], and postblock[2].
+
+    Inputs:
+    :param y_pred: Model prediction.
+    :param x: Model input passed to the fixers.
+    :param flags: Length-3 booleans for mass, water, and energy. Ignored when postblock is None.
+    :param postblock: Fixer callables. None returns y_pred unchanged.
+
+    Outputs:
+    :param y_pred: Prediction after the active fixers.
+    '''
 
     # No postblock; return y_pred unchanged
     if postblock is None:
@@ -351,11 +453,22 @@ def _apply_postblock(y_pred, x, flags, postblock):
 
 
 def _write_object(obj, obj_type, outputs = None, region = None, save_path = "./"):
-    """
-    Write the attrubutes of an object to a .csv file
+    '''
+    Write the numeric attributes of an importance result to csv.
 
-    Note, it is assumed obj has attribute variable_names
-    """
+    A ShapResult is also written to netCDF and is indexed by group_names.
+    Other results are indexed by variable_names.
+
+    Inputs:
+    :param obj: PermutationImportanceResult or ShapResult.
+    :param obj_type: Label used in the filename.
+    :param outputs: Output names included in the filename. None uses "all".
+    :param region: Region label included in the filename.
+    :param save_path: Directory that contains feature_importances/.
+
+    Outputs:
+    :param result: None. The csv, and a netCDF file for a ShapResult, are written.
+    '''
 
     # Use Pandas to convert the object into a DataFrame that can be easily written
     import pandas as pds 
@@ -421,6 +534,18 @@ def _write_object(obj, obj_type, outputs = None, region = None, save_path = "./"
  
 @dataclass
 class PermutationImportanceResult:
+    '''
+    Skill drop from permuting each input variable.
+
+    Attributes:
+    :param variable_names: Input variable names, in channel order.
+    :param baseline_metric: Metric with no permutation.
+    :param importance: Mean skill drop of each variable. Positive means the variable matters.
+    :param importance_std: Standard deviation of that skill drop across repeats.
+    :param raw_metric: Mean metric after the variable was permuted.
+    :param effective_sample_size: Mean effective sample size estimated during the run.
+    :param elapsed_seconds: Wall time of the call.
+    '''
     variable_names: List[str]
     baseline_metric: float
     importance: Dict[str, float] = field(default_factory=dict)       # mean skill drop
@@ -432,10 +557,21 @@ class PermutationImportanceResult:
  
 @torch.no_grad() if torch is not None else (lambda f: f)
 def _score_dataloader(model, dataloader, metric_fn, device, autocast=False):
-    """
-    One full pass over `dataloader`, returning the (weighted-by-batch-size)
-    mean metric. Only ever holds one batch's tensors in memory at a time.
-    """
+    '''
+    One full pass over dataloader. Returns the mean metric weighted by batch size.
+
+    Only one batch is on device at a time.
+
+    Inputs:
+    :param model: Model called as model(x).
+    :param dataloader: Iterable of (x, y) batches.
+    :param metric_fn: Function of (y_pred, y) returning a scalar.
+    :param device: Device each batch is moved to.
+    :param autocast: Run the forward pass under torch.autocast when True.
+
+    Outputs:
+    :param metric: Batch-size-weighted mean of metric_fn.
+    '''
     total_metric = 0.0
     total_count = 0
     amp_ctx = (
@@ -456,10 +592,30 @@ def _score_dataloader(model, dataloader, metric_fn, device, autocast=False):
  
  
 class _nullcontext:
+    '''
+    Context manager that does nothing.
+
+    Used in place of torch.autocast when autocast is off.
+    '''
     def __enter__(self):
+        '''
+        Enter the no-op context.
+
+        Outputs:
+        :param value: None.
+        '''
         return None
  
     def __exit__(self, *exc):
+        '''
+        Leave the no-op context without swallowing exceptions.
+
+        Inputs:
+        :param exc: Exception type, value, and traceback passed to __exit__.
+
+        Outputs:
+        :param handled: False, so an active exception is not suppressed.
+        '''
         return False
  
  
@@ -572,6 +728,26 @@ def permutation_importance(
     n_samples : int, optional
         Subset size per repeat when pooled=True. None uses the whole pool
         (a new permutation each repeat, but no subsampling).
+
+    flags : list, optional
+        Length-3 booleans for the mass, water, and energy fixers applied
+        to predictions before metric_fn. Passed through to the pooled path.
+    postblock : list, optional
+        Fixer callables selected by flags. None leaves predictions unchanged.
+    output_channels : sequence of int or str, optional
+        Output channels metric_fn should see. Names require output_names.
+    output_names : sequence of str, optional
+        Output-channel names in channel order, used when output_channels contains names.
+    output_axis : int, default 1
+        Axis of the output tensor indexed by output_channels.
+    region : tuple of index arrays, optional
+        Latitude and longitude indices metric_fn should see. None uses the full grid.
+    region_kwargs : sequence of str
+        Keyword arguments of metric_fn that should be cut to region.
+    spatial_axes : tuple of int, default (-2, -1)
+        Axes of the prediction that are latitude and longitude.
+    metric_kwargs : dict, optional
+        Extra keyword arguments bound into metric_fn. Tensors are moved to device.
  
     Returns
     -------
@@ -737,7 +913,34 @@ def _permutation_importance_pooled(
     variables_per_pass, n_samples, max_cache_batches, device, autocast,
     higher_is_better, rng, micro_batch_size, flags, postblock, verbose,
 ) -> PermutationImportanceResult:
-    """Pooled variant: random subset per repeat, shuffle across the subset."""
+    '''
+    Pooled permutation importance.
+
+    Every sample is cached on the CPU. Each repeat draws a random subset,
+    scores it, then shuffles groups of variables across that subset.
+
+    Inputs:
+    :param model: Model called as model(x).
+    :param dataloader: Iterable of (x, y) batches.
+    :param variable_names: Name of each input channel.
+    :param metric_fn: Function of (y_pred, y) returning a scalar. Lower is better unless higher_is_better is True.
+    :param variable_axis: Axis of x that indexes variables.
+    :param n_repeats: Number of independent subsets and shuffles.
+    :param variables_per_pass: How many consecutive variables are shuffled together in one score.
+    :param n_samples: Subset size per repeat. None uses the whole pool.
+    :param max_cache_batches: Stop reading the dataloader after this many batches. None reads all of it.
+    :param device: Device micro-batches are moved to.
+    :param autocast: Run forwards under torch.autocast when True.
+    :param higher_is_better: Flip the skill-drop sign when the metric increases with skill.
+    :param rng: Numpy random generator used for subsets and permutations.
+    :param micro_batch_size: Samples on device at once. None scores the whole subset in one pass.
+    :param flags: Length-3 booleans passed to _apply_postblock.
+    :param postblock: Fixers passed to _apply_postblock.
+    :param verbose: Print the baseline of each repeat when True.
+
+    Outputs:
+    :param result: PermutationImportanceResult for the pooled run.
+    '''
     from tqdm import tqdm
     t0 = time.time()
  
@@ -757,6 +960,16 @@ def _permutation_importance_pooled(
     mb = micro_batch_size or k
  
     def gather(chunks, idx):
+        '''
+        Stack the flat sample indices idx out of a list of batch tensors.
+
+        Inputs:
+        :param chunks: List of batch tensors cached on CPU.
+        :param idx: Flat sample indices into chunks.
+
+        Outputs:
+        :param samples: Tensor of the selected samples, stacked on the batch axis.
+        '''
         out = []
         for g in idx:
             b = int(np.searchsorted(cum, g, side="right") - 1)
@@ -765,6 +978,19 @@ def _permutation_importance_pooled(
         return torch.cat(out, 0)
  
     def score(x_sub, y_sub, group_idx=None, perm=None):
+        '''
+        Score a cached subset, optionally after permuting the listed variables.
+
+        Inputs:
+        :param x_sub: Input subset on CPU.
+        :param y_sub: Target subset on CPU.
+        :param group_idx: Variable indices to shuffle. None scores the subset unchanged.
+        :param perm: Permutation applied along the sample axis of those variables.
+
+        Outputs:
+        :param metric: Mean metric divided by the effective sample size.
+        :param k_eff: Effective sample size used in that division.
+        '''
         total_m = 0.0
         amp_ctx = (
             torch.autocast(device_type="cuda" if "cuda" in str(device) else "cpu")
@@ -890,6 +1116,25 @@ def gradient_sensitivity(
         If True, rescale the returned scores so they sum to 1 (useful for
         comparing relative importance; set False to see raw gradient-magnitude
         units).
+
+    output_channels : sequence of int or str, optional
+        Output channels loss_fn should see. Names require output_names.
+    output_names : sequence of str, optional
+        Output-channel names in channel order.
+    output_axis : int, default 1
+        Axis of the output tensor indexed by output_channels.
+    flags : list, optional
+        Length-3 booleans for the mass, water, and energy fixers applied before loss_fn.
+    postblock : list, optional
+        Fixer callables selected by flags. None leaves predictions unchanged.
+    region : tuple of index arrays, optional
+        Latitude and longitude indices loss_fn should see. None uses the full grid.
+    region_kwargs : sequence of str
+        Keyword arguments of loss_fn that should be cut to region.
+    spatial_axes : tuple of int, default (-2, -1)
+        Axes of the prediction that are latitude and longitude.
+    loss_kwargs : dict, optional
+        Extra keyword arguments bound into loss_fn. Tensors are moved to device.
  
     Returns
     -------
@@ -979,11 +1224,27 @@ def gradient_sensitivity(
 
 
 # --------------------------------------------------------------------------- #
-# 3. Shapely values
+# 3. Shapley values
 # --------------------------------------------------------------------------- #
 
 @dataclass
 class ShapResult:
+    '''
+    Shapley values for one call to shapley_values.
+
+    Attributes:
+    :param group_names: Player names, one per column of shap_values.
+    :param shap_values: Shapley values with shape n_explain x n_groups.
+    :param mc_stderr: Sampling error of each value, same shape as shap_values.
+    :param original_feature: Mean input value of each player at each explained sample.
+    :param sample_index: Pool index of each explained sample.
+    :param f_x: Value function with every player set to the explained sample.
+    :param f_background_mean: Mean value function over the backgrounds for that sample.
+    :param mean_abs: Mean absolute Shapley value of each group.
+    :param mean_signed: Mean signed Shapley value of each group.
+    :param decorrelation_gap: Pool-step gap used to separate samples, or None.
+    :param elapsed_seconds: Wall time of the call.
+    '''
     group_names: List[str]
     shap_values: np.ndarray            # (n_explain, G)
     mc_stderr: np.ndarray              # (n_explain, G) sampling error of each value
@@ -998,9 +1259,27 @@ class ShapResult:
 
 
 class _CpuPool:
-    """All samples from a dataloader, cached once on the CPU."""
+    '''
+    All samples from a dataloader, cached once on the CPU.
+
+    Attributes:
+    :param xs: Input batches, detached and moved to CPU.
+    :param ys: Target batches, detached and moved to CPU.
+    :param cum: Cumulative sample counts, used to map a flat index to a batch.
+    :param total: Number of cached samples.
+    '''
  
     def __init__(self, dataloader, max_cache_batches=None):
+        '''
+        Read the dataloader once and keep the tensors on CPU.
+
+        Inputs:
+        :param dataloader: Iterable of (x, y) batches.
+        :param max_cache_batches: Stop after this many batches. None reads the whole loader.
+
+        Outputs:
+        :param result: None.
+        '''
         self.xs, self.ys = [], []
         for i, (x, y) in enumerate(dataloader):
             if max_cache_batches is not None and i >= max_cache_batches:
@@ -1012,6 +1291,16 @@ class _CpuPool:
         self.total = int(self.cum[-1])
  
     def get(self, g: int):
+        '''
+        Return one cached sample as a length-1 batch.
+
+        Inputs:
+        :param g: Flat sample index into the cached pool.
+
+        Outputs:
+        :param x: Input sample with a batch axis of length 1.
+        :param y: Target sample with a batch axis of length 1.
+        '''
         b = int(np.searchsorted(self.cum, g, side="right") - 1)
         w = int(g - self.cum[b])
         
@@ -1019,12 +1308,21 @@ class _CpuPool:
 
 
 def _auto_gap(pool, variable_axis, aggregate="median") -> int:
-    """
-    Decorrelation time, in pool steps, of the inputs: the e-folding lag of 
-    each channel's spatial-mean teimeseries, summarized over channels (median by
-    default, because a single slowly varying channel such as soil moisture 
-    or SST would otherwise set the gap for everything).
-    """
+    '''
+    Decorrelation time, in pool steps, of the cached inputs.
+
+    Uses the e-folding lag of each channel's spatial-mean series, then
+    summarizes those lags across channels. The default aggregate is the
+    median so one slowly varying channel does not set the gap for every channel.
+
+    Inputs:
+    :param pool: _CpuPool of cached inputs.
+    :param variable_axis: Axis of each cached input that indexes channels.
+    :param aggregate: How estimate_decorrelation_timescale combines channels. Default is the median.
+
+    Outputs:
+    :param gap: Decorrelation time in pool steps, at least 1.
+    '''
 
     rows = []
     for x in pool.xs:
@@ -1039,7 +1337,18 @@ def _auto_gap(pool, variable_axis, aggregate="median") -> int:
 
 
 def _spaced_choice(rng, n_total, n_pick, spacing) -> np.ndarray:
-    """Random indices at least 'spacing' apart (greedy, random order)."""
+    '''
+    Choose random indices that are at least spacing apart.
+
+    Inputs:
+    :param rng: Numpy random generator. Candidates are tried in random order.
+    :param n_total: Length of the pool the indices are drawn from.
+    :param n_pick: How many indices to return. Fewer are returned when they do not fit.
+    :param spacing: Minimum gap, in pool steps, between chosen indices.
+
+    Outputs:
+    :param chosen: Sorted chosen indices.
+    '''
     blocked = np.zeros(n_total, dtype=bool)
     chosen = []
     for i in rng.permutation(n_total):
@@ -1059,10 +1368,30 @@ def _spaced_choice(rng, n_total, n_pick, spacing) -> np.ndarray:
  
  
 def _mean_value(y_pred, y_true):
+    '''
+    Average the prediction over every axis except the batch.
+
+    Inputs:
+    :param y_pred: Model prediction. The first axis is the batch.
+    :param y_true: Target. Not used.
+
+    Outputs:
+    :param value: Mean of each sample, shape (batch,).
+    '''
     return y_pred.reshape(y_pred.shape[0], -1).mean(dim=1)
  
  
 def _error_value(y_pred, y_true):
+    '''
+    Mean squared error of each sample.
+
+    Inputs:
+    :param y_pred: Model prediction. The first axis is the batch.
+    :param y_true: Target, same shape as y_pred.
+
+    Outputs:
+    :param value: Mean squared error of each sample, shape (batch,).
+    '''
     d = y_pred - y_true
     return (d * d).reshape(d.shape[0], -1).mean(dim=1)
 
@@ -1103,7 +1432,7 @@ def shapley_values(
     Parameters
     ----------
     model, dataloader, variable_names, variable_axis
-        As in feature_importance.permutation_importance. The dataloader may
+        As in permutation_importance. The dataloader may
         be the CreditXYBatches / CachedXY objects used there; all samples are
         cached on the CPU once and used both as explained samples and as
         backgrounds.
@@ -1130,6 +1459,11 @@ def shapley_values(
         role of metric_kwargs).
     max_cache_batches, micro_batch_size, device, autocast, seed, verbose
         As in permutation_importance.
+    flags : list, optional
+        Length-3 booleans for the mass, water, and energy fixers applied
+        to each coalition prediction.
+    postblock : list, optional
+        Fixer callables selected by flags. None leaves predictions unchanged.
     min_gap: int or "auto", optional
         Backgrounds must be MORE than this many pool steps away from the 
         explained sample. A background from the day before is almost the 
@@ -1217,7 +1551,16 @@ def shapley_values(
     mb_default = G + 1
  
     def values_for(Z, y_e):
-        """Value function for every row of Z (CPU tensor); returns np array."""
+        '''
+        Evaluate the value function on every row of Z.
+
+        Inputs:
+        :param Z: Coalition inputs on CPU, one row per coalition.
+        :param y_e: Target of the explained sample. Repeated to match each micro-batch.
+
+        Outputs:
+        :param values: Value function for each row of Z.
+        '''
         out = []
         mb = micro_batch_size or mb_default
         amp = (
@@ -1239,6 +1582,16 @@ def shapley_values(
         return np.concatenate(out)
  
     def sl(axis_index, rows=None):
+        '''
+        Build an index tuple that selects axis_index along variable_axis.
+
+        Inputs:
+        :param axis_index: Index or indices taken along the variable axis.
+        :param rows: Optional index for the batch axis. None keeps every row.
+
+        Outputs:
+        :param indexer: Tuple of slices used to index a pooled tensor.
+        '''
         s = [slice(None)] * pool_dim
         s[variable_axis] = axis_index
         if rows is not None:
@@ -1334,19 +1687,23 @@ def shap_global_ci(
     """
     Confidence intervals for mean |SHAP| per variable that respect temporal 
     autocorrelation among the explained samples, using the block bootstrap 
-    from temporal_block_bootstrap.py (circular blocks).
-    
+    from temporal_bootstrapping.py (circular blocks).
+
     The explained samples are put in time order. If consecutive explained 
     samples are closer than the decorrelation gap, they carry overlapping 
     information, so whole blocks of consecutive samples are resampled rather 
     than single ones. Block length (in explained samples) = 
     ceil(gap / median spacing between explained samples), at least 1.
-    
-    gap : decorrelation gap in pool steps. Default: result.decorrelation_gap.
-        If neither is available, samples are treated as independent (block 
-        length 1) with a warning.
 
-    Returns {variable: (mean_abs, lower, upper)}.
+    Inputs:
+    :param result: ShapResult whose samples are resampled.
+    :param gap: Decorrelation gap in pool steps. None uses result.decorrelation_gap. If neither is available, samples are treated as independent (block length 1) with a warning.
+    :param n_resamples: Number of block-bootstrap resamples.
+    :param ci: Confidence level of the returned interval.
+    :param seed: Seed for the bootstrap generator. None leaves it unseeded.
+
+    Outputs:
+    :param intervals: Dictionary of variable name to (mean_abs, lower, upper).
     """
 
     order = np.argsort(result.sample_index)
@@ -1381,10 +1738,23 @@ def shap_global_ci(
 # --------------------------------------------------------------------------- #
 
 def load_credit_model(config, backend, dataset_type = 'training', nprocesses = 1, build_cache = False):
-    """
-    Load a PyTorch model based on the code work in CREDIT's train.py,
-    using a CREDIT config file
-    """
+    '''
+    Load a CREDIT model from a configuration dictionary and, optionally, cache forecast samples.
+
+    Based on code from CREDIT's train.py
+
+    Inputs:
+    :param config: CREDIT configuration dictionary.
+    :param backend: Distributed backend passed to setup when the trainer mode is fsdp or ddp.
+    :param dataset_type: Present on the signature. The body does not branch on it.
+    :param nprocesses: How many processes to use when build_cache is True.
+    :param build_cache: When True, write cached (x, y) samples before the model is returned.
+
+    Outputs:
+    :param model: Loaded model on the selected device.
+    :param loader: Cached batch iterator built for that model.
+    :param device: Device the model was placed on.
+    '''
 
     data_config = setup_data_loading(config)
 

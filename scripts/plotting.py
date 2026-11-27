@@ -1688,7 +1688,12 @@ def make_metric_error_plots(
 
 def make_physical_comparison_plot():
     '''
-    Make plots showing calculations from true labels vs predicted labels
+    Placeholder for plots that compare a calculation on true labels with the same calculation on predicted labels.
+
+    The function returns immediately and does not draw a figure.
+
+    Outputs:
+    :param result: None.
     '''
     return
 
@@ -1860,7 +1865,7 @@ def make_modified_fingerprint_plot(
 
     Inputs:
     :param timeseries: Timeseries of the variable to be plotted (np.ndarray with shape time)
-    :param timeseries: Prediction of timeseries by some model to be plotted on the S2S panel (np.ndarray with shape time_S2S_scale)
+    :param timeseries_prediction: Prediction of timeseries by some model to be plotted on the S2S panel (np.ndarray with shape time_S2S_scale)
     :param times: Datetime labels for each timestep in timeseries (np.ndarray with shape time)
     :param start: The start date of the data plotted fingerprint (datetime)
     :param variable: Name of the variable being plotted; must be a key in get_var_shortname
@@ -1904,10 +1909,30 @@ def make_modified_fingerprint_plot(
 
     # Functions to convert between the primary and secondary x-axes
     def accum_days_to_datetimes(x, initial_day):
+        '''
+        Convert an accumulated-day tick to a matplotlib date number.
+
+        Inputs:
+        :param x: Accumulated-day position on the secondary axis.
+        :param initial_day: Datetime used as the origin of that axis.
+
+        Outputs:
+        :param date_num: Matplotlib date number for x.
+        '''
         return -1*(x + mdates.date2num(initial_day))
         # return mdates.num2date(mdates.date2num(start) - x)
     
     def datetimes_to_accum_days(y, initial_day):
+        '''
+        Convert a matplotlib date number to an accumulated-day tick.
+
+        Inputs:
+        :param y: Matplotlib date number.
+        :param initial_day: Datetime used as the origin of the accumulated-day axis.
+
+        Outputs:
+        :param accum_days: Accumulated-day position for y.
+        '''
         return -1*(y - mdates.date2num(initial_day))
         # return mdates.date2num(start) - mdates.date2num(x)
 
@@ -2146,10 +2171,30 @@ def make_fingerprint_plot(
 
     # Functions to convert between the primary and secondary x-axes
     def accum_days_to_datetimes(x, initial_day):
+        '''
+        Convert an accumulated-day tick to a matplotlib date number.
+
+        Inputs:
+        :param x: Accumulated-day position on the secondary axis.
+        :param initial_day: Datetime used as the origin of that axis.
+
+        Outputs:
+        :param date_num: Matplotlib date number for x.
+        '''
         return -1*(x + mdates.date2num(initial_day))
         # return mdates.num2date(mdates.date2num(start) - x)
     
     def datetimes_to_accum_days(y, initial_day):
+        '''
+        Convert a matplotlib date number to an accumulated-day tick.
+
+        Inputs:
+        :param y: Matplotlib date number.
+        :param initial_day: Datetime used as the origin of the accumulated-day axis.
+
+        Outputs:
+        :param accum_days: Accumulated-day position for y.
+        '''
         return -1*(y - mdates.date2num(initial_day))
         # return mdates.date2num(start) - mdates.date2num(x)
 
@@ -2276,16 +2321,25 @@ def make_score_cards(
     :param variable: Short name of the various the score cards are being made for (must be a key in full_names and units)
     :param score: Name of the skill score/metric that is being plotted/compared in the score card
     :param subset: Name of the regional subset the metrics are for
-    :param cmin: The maximum value for the colorbar
-    :param cmax: The minimum value for the colorbar
+    :param conf_interval: Optional pair of low and high interval arrays, each with shape time x lead time. None skips the interval file.
+    :param cmin: The minimum value for the colorbar
+    :param cmax: The maximum value for the colorbar
     :param cint: The interval between eavh number in the colorbar
     :param path: The path to the directory where the scorecard will be saved
     :param savename: The save/file name the scorecard will be saved as
     '''
     def quantify_change(true, pred, metric):
-        """
-        Determine percent change
-        """
+        '''
+        Percent change of pred relative to true, signed so positive means an improvement.
+
+        Inputs:
+        :param true: Baseline score.
+        :param pred: Prediction score.
+        :param metric: Score name. acc keeps the sign; other scores flip it so that a decrease is positive.
+
+        Outputs:
+        :param percent_change: Signed percent change.
+        '''
         percent_change = ((pred - true) / true) * 100
 
         # Change sign lower is better
@@ -2847,7 +2901,8 @@ def plot_map(
     :param lon: Longitudes labels for y and y_pred (np.ndarray with shape lat x lon)
     :param label: Name/label of the data being plotted
     :param title: Title of the figure
-    :param cmin, cmax: Minimum and maximum values of the colorbar/shown data
+    :param cmin: Minimum value of the colorbar and of the data shown
+    :param cmax: Maximum value of the colorbar and of the data shown
     :param path: The path to the directory where the scorecard will be saved
     :param savename: The save/file name the scorecard will be saved as
     """
@@ -2925,9 +2980,21 @@ def plot_map(
 
 
 def make_barplot(bars, labels, bars_std = None, title = 'title', ylabel = 'importances', path = './', savename = 'tmp.png'):
-    """
-    Make a barplot of given results
-    """
+    '''
+    Make a bar plot of a sequence of values and save it.
+
+    Inputs:
+    :param bars: Bar heights.
+    :param labels: Tick label for each bar.
+    :param bars_std: Optional error-bar lengths. None draws no error bars.
+    :param title: Figure title.
+    :param ylabel: Y-axis label.
+    :param path: Directory the figure is saved in.
+    :param savename: Filename the figure is saved as.
+
+    Outputs:
+    :param result: None. The figure is saved and shown.
+    '''
 
     # Make the plot
     fig, ax = plt.subplots(figsize = [12, 8])
@@ -2973,9 +3040,11 @@ def create_regional_boxes(
 
     Inputs:
     :param lc: Land cover data to plot
-    :param lat, lon: Latitudes and longitudes for the land cover
+    :param lat: Latitudes for the land cover
+    :param lon: Longitudes for the land cover
     :param legend_labels: List of labels for all possible land cover types for the legend
-    :param path, savename: Path to save directory and name to save the figure as
+    :param path: Directory the figure is saved in
+    :param savename: Filename the figure is saved as
     '''
 
     # Subset information

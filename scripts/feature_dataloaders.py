@@ -1,3 +1,10 @@
+'''Build and reread (x, y) batches for CREDIT forecast models.
+
+Turns a BatchForecastLenDataLoader into input and target tensors, writes
+those samples to disk one at a time, and reads the cache back as a
+dataloader that can be iterated more than once.
+'''
+
 from __future__ import annotations
  
 import glob
@@ -17,6 +24,16 @@ from credit.datasets.load_dataset_and_dataloader import BatchForecastLenDataLoad
 from credit.datasets.era5_multistep_batcher import Predict_Dataset_Batcher
 
 def _atomic_save(path: str, arr: np.ndarray) -> None:
+    '''
+    Write an array to path by saving a temporary file and then replacing path.
+
+    Inputs:
+    :param path: Destination .npy path.
+    :param arr: Array to save.
+
+    Outputs:
+    :param result: None. path is either the finished file or absent.
+    '''
     tmp = path + ".tmp"
     with open(tmp, "wb") as f:
         np.save(f, arr)
@@ -31,38 +48,25 @@ def iter_credit_xy_batches(
     clamp_max: Optional[float] = None,
     only_first_step: bool = True,
 ) -> Iterator[Tuple["torch.Tensor", "torch.Tensor"]]:
-    """
-    Generator yielding (x, y) tensor pairs from a BatchForecastLenDataLoader,
-    using the identical construction logic as predict() in rollout_metrics.py
-    (lines 256-291), minus the model call, the autoregressive next-step
-    reassembly, the postblocks, and the metrics/CSV bookkeeping -- just the
-    part that turns a raw `batch` dict into (x, y).
- 
-    Parameters
-    ----------
-    data_loader : BatchForecastLenDataLoader
-        Exactly what you already build with
-        `BatchForecastLenDataLoader(Predict_Dataset_Batcher(...))`.
-    device : torch.device
-    ensemble_size : int, default 1
-        Same meaning as in rollout_metrics.py; set >1 only if you want
-        importance/sensitivity computed on the repeated-ensemble x.
-    flag_clamp, clamp_min, clamp_max : same meaning as in rollout_metrics.py.
-    only_first_step : bool, default True
-        If True (recommended -- see module docstring), only yields batches
-        where `batch["forecast_step"].item() == 1`, i.e. x built entirely
-        from real data. Other batches from later steps of the same
-        forecasts are skipped, but iteration continues so later forecasts'
-        step-1 batches are still reached.
- 
-    Notes
-    -----
-    This does NOT handle "y_diag" variables being length-mismatched with x,
-    "x_surf"-less configs, or anything else your script's `batch` dict
-    doesn't already provide -- it assumes `batch` has the same keys your
-    rollout script already relies on (datetime, forecast_step, x, and
-    optionally x_surf, x_forcing_static, y, y_surf, y_diag).
-    """
+    '''
+    Yield (x, y) tensor pairs from a BatchForecastLenDataLoader.
+
+    Builds x and y from the batch dict and does not call the model.
+    Expects batch to contain forecast_step and x, and y, and uses
+    x_surf, x_forcing_static, y_surf, and y_diag when those keys are present.
+
+    Inputs:
+    :param data_loader: BatchForecastLenDataLoader over a forecast dataset.
+    :param device: Torch device the tensors are moved to.
+    :param ensemble_size: Repeat each sample this many times on the batch axis. 1 leaves the batch unchanged.
+    :param flag_clamp: Clamp x to clamp_min and clamp_max when True.
+    :param clamp_min: Lower clamp bound used when flag_clamp is True.
+    :param clamp_max: Upper clamp bound used when flag_clamp is True.
+    :param only_first_step: When True, yield only batches whose forecast_step is 1.
+
+    Outputs:
+    :param batch: Each yield is the pair (x, y).
+    '''
     for batch in data_loader:
         forecast_step = batch["forecast_step"].item()
  
@@ -110,16 +114,25 @@ def build_sample_cache(
     log_every: int = 10,
     verbose: bool = True,
 ) -> int:
-    """
-    Stream (x, y) batches from `xy_batches` and write each sample to
-    cache_dir as {tag}{index:06d}_x.npy / _y.npy. Only one batch is ever in
-    memory. Returns the number of samples written.
- 
-    Running several processes in parallel (e.g. with your script's
-    subset / no_subset options so each handles a slice of the forecast
-    list) is safe as long as each uses a different `tag`, e.g. "s00_",
-    "s01_"; CachedXY reads them all back in sorted order.
-    """
+    '''
+    Write each sample from xy_batches to cache_dir as a pair of .npy files.
+
+    Files are named {tag}{index:06d}_x.npy and _y.npy. Only one batch is
+    held at a time. Parallel writers are safe when each uses a different tag.
+    CachedXY reads the files back in sorted order.
+
+    Inputs:
+    :param xy_batches: Iterable of (x, y) tensors.
+    :param cache_dir: Directory the sample files are written to. Created if needed.
+    :param tag: Prefix on each filename, used to keep parallel writers apart.
+    :param max_samples: Stop after this many samples. None writes every sample.
+    :param dtype: Numpy dtype the saved arrays are cast to.
+    :param log_every: Print a progress line every this many samples when verbose is True.
+    :param verbose: Print progress when True.
+
+    Outputs:
+    :param n: Number of samples written.
+    '''
     os.makedirs(cache_dir, exist_ok=True)
     n = 0
     t0 = time.time()
@@ -155,9 +168,28 @@ def cache_samples(
         ensemble_size, 
         flag_clamp, clamp_min, clamp_max
 ):
-    """
-    Build the cached samples
-    """
+    '''
+    Build a Predict_Dataset_Batcher for one forecast slice and cache its (x, y) samples.
+
+    Inputs:
+    :param conf: CREDIT configuration. save_loc sets the cache directory, and the transforms are loaded from it.
+    :param data_config: Dataset paths and variable names from setup_data_loading.
+    :param forecasts: Forecast initial times. Split when number_of_subsets is greater than 0.
+    :param batch_size: Batch size of the dataset.
+    :param rank: Rank passed to Predict_Dataset_Batcher.
+    :param world_size: World size passed to Predict_Dataset_Batcher.
+    :param device: Device passed to CreditXYBatches.
+    :param number_of_subsets: How many slices to split forecasts into. 0 uses the full list.
+    :param subset: Which slice to keep, as a 1-based index into the split. Also used as the cache filename tag.
+    :param lead_time_periods: Lead times requested from the dataset.
+    :param ensemble_size: Ensemble repeats passed to CreditXYBatches.
+    :param flag_clamp: Clamp inputs when True.
+    :param clamp_min: Lower clamp bound.
+    :param clamp_max: Upper clamp bound.
+
+    Outputs:
+    :param result: None. Samples are written under conf["save_loc"]/cache.
+    '''
 
     # Determine the forecasts based on the subset
     if number_of_subsets > 0 and subset >= 0:
@@ -225,46 +257,26 @@ def cache_samples(
 
  
 class CreditXYBatches:
-    """
-    Re-iterable wrapper around iter_credit_xy_batches so it can be passed
-    directly as the `dataloader` argument to permutation_importance() /
-    gradient_sensitivity() -- both of those call `for x, y in dataloader`
-    MORE THAN ONCE (once for the baseline pass, then again per variable per
-    repeat), so a plain generator object would be exhausted after the
-    first pass. This class's __iter__ calls iter_credit_xy_batches() fresh
-    every time, exactly like iterating a normal torch DataLoader twice
-    re-walks its Dataset from the start (which is what
-    BatchForecastLenDataLoader itself already supports, since it's built
-    the same way you already use it in your rollout loop).
- 
-    Example
-    -------
-        data_loader = BatchForecastLenDataLoader(dataset)   # as you already build it
-        xy = CreditXYBatches(
-            data_loader, device,
-            ensemble_size=ensemble_size,
-            flag_clamp=flag_clamp, clamp_min=clamp_min, clamp_max=clamp_max,
-        )
- 
-        result = permutation_importance(
-            model, xy, variable_names,
-            n_repeats=3, cache_batches=True,   # see caution below
-            device=device,
-        )
- 
-    A note on cache_batches=True
-    -----------------------------
-    With only_first_step=True (the default), `xy` only yields ONE batch per
-    forecast initialization (not one per rollout step), so the full set is
-    usually small enough to cache in memory -- this is exactly the case
-    cache_batches=True in permutation_importance was designed for: it saves
-    you from re-running the whole zarr/dataset read pipeline once per
-    variable per repeat, which otherwise dominates runtime far more than
-    the model's own forward pass does. If you instead set
-    only_first_step=False (full rollout, for the propagation-style
-    experiment described above), reconsider cache_batches -- that set could
-    be much larger.
-    """
+    '''
+    Re-iterable wrapper around iter_credit_xy_batches.
+
+    permutation_importance and gradient_sensitivity iterate their dataloader
+    more than once. A plain generator would be exhausted after the first pass.
+    __iter__ calls iter_credit_xy_batches again each time.
+
+    With only_first_step True, one batch is yielded per forecast initialization,
+    which is the case cache_batches=True in permutation_importance is meant for.
+    With only_first_step False, every rollout step is yielded and the cached set is larger.
+
+    Attributes:
+    :param data_loader: BatchForecastLenDataLoader walked on each iteration.
+    :param device: Device passed to iter_credit_xy_batches.
+    :param ensemble_size: Ensemble repeats passed through on each iteration.
+    :param flag_clamp: Whether inputs are clamped.
+    :param clamp_min: Lower clamp bound.
+    :param clamp_max: Upper clamp bound.
+    :param only_first_step: When True, only forecast_step 1 is yielded.
+    '''
  
     def __init__(
         self,
@@ -276,6 +288,21 @@ class CreditXYBatches:
         clamp_max: Optional[float] = None,
         only_first_step: bool = True,
     ):
+        '''
+        Store the loader and the arguments forwarded to iter_credit_xy_batches.
+
+        Inputs:
+        :param data_loader: BatchForecastLenDataLoader to walk.
+        :param device: Device the yielded tensors are moved to.
+        :param ensemble_size: Repeat each sample this many times on the batch axis.
+        :param flag_clamp: Clamp x when True.
+        :param clamp_min: Lower clamp bound.
+        :param clamp_max: Upper clamp bound.
+        :param only_first_step: Yield only forecast_step 1 when True.
+
+        Outputs:
+        :param result: None.
+        '''
         self.data_loader = data_loader
         self.device = device
         self.ensemble_size = ensemble_size
@@ -285,6 +312,12 @@ class CreditXYBatches:
         self.only_first_step = only_first_step
  
     def __iter__(self):
+        '''
+        Start a new pass over the stored loader.
+
+        Outputs:
+        :param batches: Iterator of (x, y) pairs from iter_credit_xy_batches.
+        '''
         return iter_credit_xy_batches(
             self.data_loader,
             self.device,
@@ -297,12 +330,29 @@ class CreditXYBatches:
 
  
 class CachedXY:
-    """
-    Re-iterable drop-in for a dataloader that yields (x, y) torch tensors
-    of shape (batch, ...) from a cache written by build_sample_cache.
-    """
+    '''
+    Re-iterable dataloader of (x, y) tensors read from a build_sample_cache directory.
+
+    Attributes:
+    :param x_files: Sorted paths of the cached input arrays.
+    :param y_files: Matching target paths.
+    :param batch_size: Number of samples stacked into each yielded batch.
+    '''
  
     def __init__(self, cache_dir: str, batch_size: int = 1, pattern: str = "*"):
+        '''
+        Index the cached sample files.
+
+        Inputs:
+        :param cache_dir: Directory written by build_sample_cache.
+        :param batch_size: Samples per yielded batch.
+        :param pattern: Glob prefix matched before _x.npy. "*" reads every sample.
+
+        Outputs:
+        :param result: None.
+
+        Raises FileNotFoundError when cache_dir contains no matching samples.
+        '''
         self.x_files = sorted(glob.glob(os.path.join(cache_dir, pattern + "_x.npy")))
         self.y_files = [f[: -len("_x.npy")] + "_y.npy" for f in self.x_files]
         if not self.x_files:
@@ -311,12 +361,30 @@ class CachedXY:
  
     @property
     def num_samples(self) -> int:
+        '''
+        Number of cached samples.
+
+        Outputs:
+        :param n: Length of x_files.
+        '''
         return len(self.x_files)
  
     def __len__(self) -> int:
+        '''
+        Number of batches, rounded up so a partial final batch counts.
+
+        Outputs:
+        :param n_batches: Ceiling of num_samples divided by batch_size.
+        '''
         return -(-len(self.x_files) // self.batch_size)
  
     def __iter__(self):
+        '''
+        Yield (x, y) tensors, one batch at a time, from the cached files.
+
+        Outputs:
+        :param batch: Each yield is a pair of torch tensors with shape (batch, ...).
+        '''
  
         bs = self.batch_size
         for i in range(0, len(self.x_files), bs):

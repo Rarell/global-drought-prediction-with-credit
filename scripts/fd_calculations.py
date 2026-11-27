@@ -196,9 +196,8 @@ def calculate_fdii(
     
     Inputs:
     :param smp: Soil moisture percentile dataset (np.ndarray with shape time x lat x lon)
-    :param year: Datetime labels for each timestep in smp (np.ndarray of shape time)
+    :param dates: Datetime labels for each timestep in smp (np.ndarray of shape time)
     :param apply_runmean: Apply a centered running mean (length 5) to the percentiles before FDII calculations (recommended for daily data)
-    :param use_mask: Indicates whether to use a land-sea mask to improve computation speed
     :param mask: Land-sea mask with values 1 for land and 0 for sea (np.ndarray with shape lat x lon)
 
     Outputs:
@@ -408,7 +407,17 @@ def calculate_sm_percentiles(
 def _apply_running_mean_3d(data, runmean=5, sample=None, verbose=True):
     '''
     Apply a centered running mean along the time axis for each grid point.
-    Modifies data (and sample if provided) in place.
+    Modifies data, and sample if provided, in place.
+
+    Inputs:
+    :param data: Array to smooth, with shape time x lat x lon.
+    :param runmean: Length of the centered running-mean window (default 5).
+    :param sample: Optional second array smoothed with the same window. None skips it.
+    :param verbose: Print progress and show a progress bar when True.
+
+    Outputs:
+    :param data: The smoothed data array.
+    :param sample: The smoothed sample array, or None if sample was None.
     '''
     T, I, J = data.shape
 
@@ -449,7 +458,33 @@ def _compute_fd_thresholds(
         verbose=True,
         ):
     '''
-    Compute or load climatological flash-drought thresholds for Christian et al. FD method.
+    Compute or load climatological flash-drought thresholds for the Christian et al. FD method.
+
+    When sesr_threholds is None, day-of-year percentiles are computed from the
+    sample arrays. Otherwise the stored threshold arrays are cast to float32.
+
+    Inputs:
+    :param sesr_filt_sample: Filtered SESR sample with shape time x lat x lon.
+    :param delta_sesr_sample: SESR change sample with the same spatial shape.
+    :param one_year: Datetimes covering the day-of-year axis (366 entries in the loop).
+    :param months: Month of each sample time, indexed by climo_index.
+    :param days: Day of month of each sample time, indexed by climo_index.
+    :param climo_index: Indices of sample times that belong to the climatology period.
+    :param include_intensity: Also return the d2, d3, and d4 intensity thresholds when True.
+    :param sesr_threholds: Optional stored thresholds. None computes them from the samples.
+    :param dsesr_percentile: Percentile of delta_sesr_sample used for the rapid-intensification threshold.
+    :param d2_percentile: Percentile used for the second intensity threshold.
+    :param d3_percentile: Percentile used for the third intensity threshold.
+    :param d4_percentile: Percentile used for the fourth intensity threshold.
+    :param sesr_percentile: Percentile of sesr_filt_sample used for the drought-component threshold.
+    :param verbose: Show a progress bar when True.
+
+    Outputs:
+    :param dc_crit: Drought-component threshold, shape day-of-year x lat x lon.
+    :param ri_crit: Rapid-intensification threshold, shape day-of-year x lat x lon.
+    :param d2_crit: Second intensity threshold. Returned only when include_intensity is True.
+    :param d3_crit: Third intensity threshold. Returned only when include_intensity is True.
+    :param d4_crit: Fourth intensity threshold. Returned only when include_intensity is True.
     '''
     _, I, J = sesr_filt_sample.shape
 

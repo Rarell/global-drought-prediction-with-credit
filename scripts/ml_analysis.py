@@ -2,8 +2,6 @@
 after the CREDIT model is trained and predictions made.
 Create figures to evaluate model performance, variability,
 and examine case studies.
-
-TODO:
 '''
 import gc
 import os, sys, warnings
@@ -298,6 +296,19 @@ def make_climatology_and_persistence_metrics(args, timestamp) -> None:
 
 
 def calculate_metric_bootstrap(args):
+    '''
+    Block-bootstrap forecast skill for one output variable and write the metrics to csv.
+
+    Loads the variable selected by args.variable_index, optionally applies the
+    land and aridity masks and a regional subset, resamples the time axis with
+    a block bootstrap, and scores ACC, MAE, MSE, and RMSE against the true labels.
+
+    Inputs:
+    :param args: Parser arguments. variable_index, subset, apply_mask, data_path, and single_experiment_run select the forecasts and the grid.
+
+    Outputs:
+    :param result: None. Metrics are written under the rotation's cache directory.
+    '''
     from config import OUTPUT_VARIABLE_NAMES as var_names
     from metric_calculations import calculate_acc, calculate_mae, calculate_mse, calculate_rmse
 
@@ -929,6 +940,7 @@ def make_fd_indices(args, rotations) -> None:
     Inputs:
     :param args: Dictionary of parser arguments specified at the terminal. 
                  --nprocesses, --fd_task_number, and --single_experiment_run are key arguments for this analysis
+    :param rotations: Rotation keys used to find prediction directories in path_to_rotation.
     '''
 
     # Define a few variables
@@ -1653,9 +1665,23 @@ def make_case_study_plots(
 
 
 def _determine_classification_metrics(true, pred, metrics_ts, metrics_space, fd_label, leniency = None, latitude_weights = 1, block_bootstrap = False, alpha = None):
-    """
-    Calculate classification metrics and save them to a set of dictionaries
-    """
+    '''
+    Calculate flash-drought classification metrics and store them in the given dictionaries.
+
+    Inputs:
+    :param true: True event field. Values at or above 1 are events.
+    :param pred: Predicted event field, same shape as true.
+    :param metrics_ts: Dictionary of time-series metrics. Updated in place.
+    :param metrics_space: Dictionary of spatial metrics. Updated in place when block_bootstrap is False.
+    :param fd_label: Prefix used for the keys written into the dictionaries.
+    :param leniency: Number of time steps around each time that still count as a hit. None requires an exact time match.
+    :param latitude_weights: Weights multiplied into the contingency counts. Scalar 1 leaves them unweighted.
+    :param block_bootstrap: When True, store percentile bounds in metrics_ts instead of a single series.
+    :param alpha: Confidence level used for those percentile bounds. Required when block_bootstrap is True.
+
+    Outputs:
+    :param result: None. metrics_ts and metrics_space are updated in place.
+    '''
 
     if block_bootstrap & (alpha is None):
         raise("alpha must be sepcified if bootstrapped samples are provided")
@@ -1773,11 +1799,26 @@ def _make_classification_plots(
     figure_path, 
     fd_type = 'standard'
     ):
-    """
-    Make plots of classification metrics
+    '''
+    Make time-series and map plots of flash-drought classification metrics.
 
-    Needs metrics_lists, metrics_names, full_names
-    """
+    Inputs:
+    :param metrics_ts: Time-series classification metrics keyed by fd_label and metric name.
+    :param lead_times: Lead times plotted on the time-series x-axis.
+    :param metrics_space: Spatial classification metrics mapped for each lead time.
+    :param lat: Latitudes of the spatial metrics.
+    :param lon: Longitudes of the spatial metrics.
+    :param fd_label: Flash-drought label used to look up metric keys and titles.
+    :param subset: Region name added to titles and filenames. None uses the unsubset names.
+    :param metrics_list: Metric names included in the plotted set.
+    :param metrics_names: Display names paired with metrics_list.
+    :param full_names: Map from fd_label to the figure title.
+    :param figure_path: Directory the figures are saved in.
+    :param fd_type: Which classification case to plot. standard and onset select different filenames.
+
+    Outputs:
+    :param result: None. The figures are saved.
+    '''
 
     metrics = [
         metrics_ts['%s_accuracy'%fd_label],
@@ -3121,7 +3162,7 @@ if __name__ == '__main__':
             directories = glob('%s/%s/forecasts/*'%(args.prediction_path, experiment), recursive = True)
             directories = new_sort(directories)[:-1]
             striping_ratio = []; striping_fraction = []; striping_amp = []; mr = []; dpr = []
-            for direct in tqdm(directories[:10], desc = "Evaluating striping artifacts and residuals"):
+            for direct in tqdm(directories, desc = "Evaluating striping artifacts and residuals"):
                 filenames = glob('%s/*'%direct, recursive = True)
                 sm = []; sp = []; q = []; e = []; tp = []
                 for file in np.sort(filenames):

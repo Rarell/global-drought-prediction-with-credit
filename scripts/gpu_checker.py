@@ -1,5 +1,10 @@
  
- 
+'''Choose a free CUDA device for a PyTorch process.
+
+Queries each visible GPU with pynvml, or with nvidia-smi if pynvml is
+unavailable, and returns the first logical device that is idle enough to use.
+'''
+
 from __future__ import annotations
  
 import contextlib
@@ -16,7 +21,15 @@ class NoFreeGPUError(RuntimeError):
  
  
 def _visible_physical_ids(n_logical: int) -> Optional[List[int]]:
-    """Map torch's logical GPU indices to physical NVML indices."""
+    '''
+    Map torch logical GPU indices to physical NVML indices.
+
+    Inputs:
+    :param n_logical: Number of logical CUDA devices visible to torch.
+
+    Outputs:
+    :param phys: Physical indices for those devices, or None when CUDA_VISIBLE_DEVICES uses UUIDs or MIG names.
+    '''
     cvd = os.environ.get("CUDA_VISIBLE_DEVICES")
     if cvd is None or cvd.strip() == "":
         return list(range(n_logical))
@@ -27,7 +40,15 @@ def _visible_physical_ids(n_logical: int) -> Optional[List[int]]:
  
  
 def _query_gpus(n_logical: int) -> List[dict]:
-    """One dict per logical GPU: used_mb, total_mb, n_procs (None if unknown), util (None if unknown)."""
+    '''
+    Query memory, process count, and utilization for each logical GPU.
+
+    Inputs:
+    :param n_logical: Number of logical CUDA devices visible to torch.
+
+    Outputs:
+    :param gpus: One dict per logical GPU, with used_mb, total_mb, n_procs (None if unknown), and util (None if unknown).
+    '''
     phys = _visible_physical_ids(n_logical)
     if phys is None:
         raise RuntimeError(
@@ -72,6 +93,18 @@ def _query_gpus(n_logical: int) -> List[dict]:
  
  
 def _is_free(g: dict, max_used_mb, min_free_gb, max_util) -> bool:
+    '''
+    Decide whether one GPU dict from _query_gpus is idle enough to claim.
+
+    Inputs:
+    :param g: GPU dict with used_mb, total_mb, n_procs, and util.
+    :param max_used_mb: Used memory above this counts as busy.
+    :param min_free_gb: Minimum free memory in GB. None skips that check.
+    :param max_util: Utilization above this percentage counts as busy. None skips that check.
+
+    Outputs:
+    :param free: True when the GPU passes every active check.
+    '''
     if g["n_procs"]:                                   # None or 0 passes
         return False
     if g["used_mb"] > max_used_mb:
@@ -84,6 +117,16 @@ def _is_free(g: dict, max_used_mb, min_free_gb, max_util) -> bool:
  
  
 def _describe(i: int, g: dict) -> str:
+    '''
+    Format one GPU dict as a single status line.
+
+    Inputs:
+    :param i: Logical GPU index.
+    :param g: GPU dict with used_mb, total_mb, n_procs, and util.
+
+    Outputs:
+    :param line: Text describing memory, other processes, and utilization.
+    '''
     procs = "unknown" if g["n_procs"] is None else str(g["n_procs"])
     util = "?" if g["util"] is None else f"{g['util']:.0f}%"
     return (f"  GPU {i}: {g['used_mb'] / 1024:.1f}/{g['total_mb'] / 1024:.1f} GB used, "
@@ -92,6 +135,12 @@ def _describe(i: int, g: dict) -> str:
  
 @contextlib.contextmanager
 def _lock():
+    '''
+    Hold an exclusive file lock while a GPU is chosen.
+
+    Outputs:
+    :param lock: Yields while the lock is held. Yields immediately on platforms without fcntl.
+    '''
     try:
         import fcntl
     except ImportError:  # not on Linux/macOS: no locking
@@ -114,30 +163,22 @@ def select_free_gpu(
     allow_cpu: bool = False,
     verbose: bool = True,
 ) -> "torch.device":
-    """
+    '''
     Return a torch.device for a free GPU and make it the current device.
- 
-    Parameters
-    ----------
-    preferred : int, optional
-        Logical GPU index to try first. Default: torch's current device.
-    max_used_mb : float
-        A GPU with more memory than this in use counts as busy. Default
-        1000 MB leaves room for a bare CUDA context.
-    min_free_gb : float, optional
-        Also require at least this much free memory (e.g. 20).
-    max_util : float, optional
-        Also treat utilization above this percentage as busy.
-    allow_cpu : bool
-        If there is no CUDA at all, return the CPU instead of raising.
-    verbose : bool
-        Print which GPU was chosen and why.
- 
-    Raises
-    ------
-    NoFreeGPUError if every visible GPU is busy (or none exists and
-    allow_cpu is False).
-    """
+
+    Inputs:
+    :param preferred: Logical GPU index to try first. None uses torch's current device.
+    :param max_used_mb: A GPU with more memory than this in use counts as busy. Default 1000 MB leaves room for a bare CUDA context.
+    :param min_free_gb: Also require at least this much free memory. None skips that check.
+    :param max_util: Also treat utilization above this percentage as busy. None skips that check.
+    :param allow_cpu: If there is no CUDA at all, return the CPU instead of raising.
+    :param verbose: Print which GPU was chosen.
+
+    Outputs:
+    :param device: The chosen torch.device.
+
+    Raises NoFreeGPUError if every visible GPU is busy, or if none exists and allow_cpu is False.
+    '''
     if not torch.cuda.is_available():
         if allow_cpu:
             return torch.device("cpu")

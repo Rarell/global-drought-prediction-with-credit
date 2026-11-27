@@ -179,11 +179,12 @@ def get_metric_information(metric) -> Tuple[str, str, int]:
 def least_squares(x, y) -> Tuple[float, float]:
     '''
     Perform a linear least-squares estimate on a time series (i.e., estimate y using x with a linear regression)
-    
+
     Inputs:
-    :param x,y: Input time series to be related via regression line
-    
-    Outputs;
+    :param x: Predictor time series.
+    :param y: Time series estimated by the regression line.
+
+    Outputs:
     :param xhat[0]: Linear slope value of the regressed time series
     :param xhat[1]: Linear intercept value of the regressed time series
     '''

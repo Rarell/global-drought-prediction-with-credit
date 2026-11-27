@@ -1,11 +1,8 @@
-"""Backup script for plotting.py
-Holds some of the older figure and figure formats;
-designed to back up to older formats if desired
+'''Backup of older figure functions from plotting.py.
 
-Since this holds backups/older formats, comments are 
-not up to date or follow the same structure as the 
-rest of the scripts
-"""
+Holds earlier map, histogram, and drought-fingerprint layouts
+so those formats can still be produced.
+'''
 
 import numpy as np
 from datetime import datetime, timedelta
@@ -134,11 +131,22 @@ subset_information = {
 def plot_metric(metric, y, metric_name, var_name, climatology = None, persistence = None,
                 month = 6, year = 2018, path = './Figures/', savename = 'timeseries.png'):
     '''
-    Create spegatti plot of metrics with bolded line for average performance
+    Plot each forecast's metric curve against lead time, with the mean drawn in bold.
 
-    TODO:
-        Make docs for function
-        Bugfixes
+    Inputs:
+    :param metric: Metric values with shape number of forecasts x lead time.
+    :param y: Lead-time coordinate plotted on the x-axis.
+    :param metric_name: Name of the metric, used as the y-axis label.
+    :param var_name: Short variable name looked up in full_names for the title.
+    :param climatology: Optional climatology metric curve, same length as y.
+    :param persistence: Optional persistence metric curve, same length as y.
+    :param month: Month used in the title.
+    :param year: Year used in the title.
+    :param path: Directory the figure is saved in.
+    :param savename: Filename the figure is saved as.
+
+    Outputs:
+    :param result: None. The figure is saved.
     '''
     
     if var_name in full_names.keys():
@@ -191,21 +199,23 @@ def make_comparison_map(y, y_pred, climatology, lat, lon, time,
                         var_name = 'tmp', globe = True, forecast_hour = None,
                         path = './Figures/', savename = 'timeseries.png'):
     '''
-    Create and save a generic map of y and y_pred
+    Create and save maps of the true field, the prediction, and climatology.
 
-    TODO:
-        Add a new column for difference between pred - true
-        Update docs
-        Bugfixes
-    
     Inputs:
-    #:param var: 2D array of the variable to be mapped # Add y and y_pred and time and forecast_hour
-    :param lat: 2D array of latitudes
-    :param lon: 2D array of longitudes
-    :param var_name: String. Name of the variable being plotted
-    :param globe: Bool. Indicates whether the map will be a global one or not (non-global maps are fixed on the U.S.)
-    :param path: String. Output path to where the figure will be saved
-    :param savename: String. Filename the figure will be saved as
+    :param y: True field to map.
+    :param y_pred: Predicted field to map.
+    :param climatology: Climatology field to map.
+    :param lat: Latitudes of the grid.
+    :param lon: Longitudes of the grid.
+    :param time: Time label used in the figure.
+    :param var_name: Name of the variable being plotted. Selects the color scale.
+    :param globe: True draws a global map. False keeps the regional extent used by this function.
+    :param forecast_hour: Forecast hour used in the figure. None omits it.
+    :param path: Directory the figure is saved in.
+    :param savename: Filename the figure is saved as.
+
+    Outputs:
+    :param result: None. The figure is saved.
     '''
     
     # Set colorbar information
@@ -362,21 +372,22 @@ def make_anomaly_map(y, y_pred, lat, lon, time,
                         var_name = 'tmp', globe = True, forecast_hour = None,
                         path = './Figures/', savename = 'timeseries.png'):
     '''
-    Create and save a generic map of y and y_pred
+    Create and save anomaly maps of the true field and the prediction.
 
-    TODO:
-        Add a new column for difference between pred - true
-        Update docs
-        Bugfixes
-    
     Inputs:
-    #:param var: 2D array of the variable to be mapped # Add y and y_pred and time and forecast_hour
-    :param lat: 2D array of latitudes
-    :param lon: 2D array of longitudes
-    :param var_name: String. Name of the variable being plotted
-    :param globe: Bool. Indicates whether the map will be a global one or not (non-global maps are fixed on the U.S.)
-    :param path: String. Output path to where the figure will be saved
-    :param savename: String. Filename the figure will be saved as
+    :param y: True anomaly field to map.
+    :param y_pred: Predicted anomaly field to map.
+    :param lat: Latitudes of the grid.
+    :param lon: Longitudes of the grid.
+    :param time: Time label used in the figure.
+    :param var_name: Name of the variable being plotted. Selects the color scale.
+    :param globe: True draws a global map. False keeps the regional extent used by this function.
+    :param forecast_hour: Forecast hour used in the figure. None omits it.
+    :param path: Directory the figure is saved in.
+    :param savename: Filename the figure is saved as.
+
+    Outputs:
+    :param result: None. The figure is saved.
     '''
     
     # Set colorbar information
@@ -539,23 +550,23 @@ def make_comparison_subset_map(y, y_pred, climatology, lat, lon, time, subset,
                                var_name = 'tmp', forecast_hour = None,
                                path = './Figures/', savename = 'timeseries.png'):
     '''
-    Create and save a generic map of y and y_pred for a subsetted region
+    Create and save maps of the true field, the prediction, and climatology on a regional subset.
 
-    TODO:
-        Adjust spacing between figures
-        Adjust title to include forecast hour/day
-        Adjust colorbar
-        Update docs
-        Bugfixes
-    
     Inputs:
-    #:param var: 2D array of the variable to be mapped # Add y and y_pred and time and forecast_hour
-    :param lat: 2D array of latitudes
-    :param lon: 2D array of longitudes
-    :param var_name: String. Name of the variable being plotted
-    :param globe: Bool. Indicates whether the map will be a global one or not (non-global maps are fixed on the U.S.)
-    :param path: String. Output path to where the figure will be saved
-    :param savename: String. Filename the figure will be saved as
+    :param y: True field to map.
+    :param y_pred: Predicted field to map.
+    :param climatology: Climatology field to map.
+    :param lat: Latitudes of the grid.
+    :param lon: Longitudes of the grid.
+    :param time: Time label used in the figure.
+    :param subset: Region name used to set the map extent.
+    :param var_name: Name of the variable being plotted. Selects the color scale.
+    :param forecast_hour: Forecast hour used in the figure. None omits it.
+    :param path: Directory the figure is saved in.
+    :param savename: Filename the figure is saved as.
+
+    Outputs:
+    :param result: None. The figure is saved.
     '''
     
     # Subset information
@@ -714,23 +725,22 @@ def make_anomaly_subset_map(y, y_pred, lat, lon, time, subset,
                             var_name = 'tmp', forecast_hour = None,
                             path = './Figures/', savename = 'timeseries.png'):
     '''
-    Create and save a generic map of y and y_pred for a subsetted region
+    Create and save anomaly maps of the true field and the prediction on a regional subset.
 
-    TODO:
-        Adjust spacing between figures
-        Adjust title to include forecast hour/day
-        Adjust colorbar
-        Update docs
-        Bugfixes
-    
     Inputs:
-    #:param var: 2D array of the variable to be mapped # Add y and y_pred and time and forecast_hour
-    :param lat: 2D array of latitudes
-    :param lon: 2D array of longitudes
-    :param var_name: String. Name of the variable being plotted
-    :param globe: Bool. Indicates whether the map will be a global one or not (non-global maps are fixed on the U.S.)
-    :param path: String. Output path to where the figure will be saved
-    :param savename: String. Filename the figure will be saved as
+    :param y: True anomaly field to map.
+    :param y_pred: Predicted anomaly field to map.
+    :param lat: Latitudes of the grid.
+    :param lon: Longitudes of the grid.
+    :param time: Time label used in the figure.
+    :param subset: Region name used to set the map extent.
+    :param var_name: Name of the variable being plotted. Selects the color scale.
+    :param forecast_hour: Forecast hour used in the figure. None omits it.
+    :param path: Directory the figure is saved in.
+    :param savename: Filename the figure is saved as.
+
+    Outputs:
+    :param result: None. The figure is saved.
     '''
 
     # Subset information
@@ -888,23 +898,20 @@ def make_error_map(acc, rmse, lat, lon,
                    var_name = 'tmp', globe = True, 
                    path = './Figures/', savename = 'timeseries.png'):
     '''
-    Create and save a map of anomaly correlation coefficient (ACC) and root mean square error (RMSE)
+    Create and save maps of anomaly correlation coefficient (ACC) and root mean square error (RMSE).
 
-    TODO:
-        Adjust spacing between figures
-        Adjust title to include forecast hour/day
-        Adjust colorbar
-        Update docs
-        Bugfixes
-    
     Inputs:
-    :param var: 2D array of the variable to be mapped
-    :param lat: 2D array of latitudes
-    :param lon: 2D array of longitudes
-    :param var_name: String. Name of the variable being plotted
-    :param globe: Bool. Indicates whether the map will be a global one or not (non-global maps are fixed on the U.S.)
-    :param path: String. Output path to where the figure will be saved
-    :param savename: String. Filename the figure will be saved as
+    :param acc: ACC field to map.
+    :param rmse: RMSE field to map.
+    :param lat: Latitudes of the grid.
+    :param lon: Longitudes of the grid.
+    :param var_name: Name of the variable the errors are for.
+    :param globe: True draws a global map. False keeps the regional extent used by this function.
+    :param path: Directory the figure is saved in.
+    :param savename: Filename the figure is saved as.
+
+    Outputs:
+    :param result: None. The figure is saved.
     '''
     
     # Set colorbar information
@@ -1027,23 +1034,20 @@ def make_error_map(acc, rmse, lat, lon,
 def make_error_subset_map(acc, rmse, lat, lon, subset,
                           var_name = 'tmp', path = './Figures/', savename = 'timeseries.png'):
     '''
-    Create and save a Create and save a map of anomaly correlation coefficient (ACC) and root mean square error (RMSE) for a subsetted region
+    Create and save maps of ACC and RMSE on a regional subset.
 
-    TODO:
-        Adjust spacing between figures
-        Adjust title to include forecast hour/day
-        Adjust colorbar
-        Update docs
-        Bugfixes
-    
     Inputs:
-    :param var: 2D array of the variable to be mapped # Add y and y_pred and time and forecast_hour
-    :param lat: 2D array of latitudes
-    :param lon: 2D array of longitudes
-    :param var_name: String. Name of the variable being plotted
-    :param globe: Bool. Indicates whether the map will be a global one or not (non-global maps are fixed on the U.S.)
-    :param path: String. Output path to where the figure will be saved
-    :param savename: String. Filename the figure will be saved as
+    :param acc: ACC field to map.
+    :param rmse: RMSE field to map.
+    :param lat: Latitudes of the grid.
+    :param lon: Longitudes of the grid.
+    :param subset: Region name used to set the map extent.
+    :param var_name: Name of the variable the errors are for.
+    :param path: Directory the figure is saved in.
+    :param savename: Filename the figure is saved as.
+
+    Outputs:
+    :param result: None. The figure is saved.
     '''
     
     # Subset information
@@ -1159,19 +1163,36 @@ def make_error_subset_map(acc, rmse, lat, lon, subset,
 
 def make_histogram():
     '''
-    Display a line histogram
+    Placeholder for a line histogram.
+
+    The function returns immediately and does not draw a figure.
+
+    Outputs:
+    :param result: None.
     '''
     return
 
 def make_physical_comparison_plot():
     '''
-    Make plots showing calculations from true labels vs predicted labels
+    Placeholder for plots that compare a calculation on true labels with the same calculation on predicted labels.
+
+    The function returns immediately and does not draw a figure.
+
+    Outputs:
+    :param result: None.
     '''
     return
 
 def running_sum(data, N = 7):
     '''
-    Calculate an N day (end point) running sum 
+    Calculate an N day (end point) running sum.
+
+    Inputs:
+    :param data: One-dimensional series to sum.
+    :param N: Window length of the running sum.
+
+    Outputs:
+    :param run_sum: Running sum of data. The series is shorter than data by N - 1 samples at the start.
     '''
     # data = data.astype(np.float64) # Change data to float64 to prevent precision errors in the center of data
 
@@ -1186,9 +1207,18 @@ def running_sum(data, N = 7):
 def make_drought_fingerprint_plot(timeseries, timeseries_prediction, times, 
                                   start, variable = 'precipitation', region = 'east africa'):
     '''
-    Make the drought fingerprint plot
+    Make a drought fingerprint plot that includes a predicted time series.
 
-    Fix ticks and colors
+    Inputs:
+    :param timeseries: Observed series to plot.
+    :param timeseries_prediction: Predicted series drawn with the observed series.
+    :param times: Datetime label for each time in timeseries.
+    :param start: Start date of the plotted fingerprint.
+    :param variable: Variable name passed to get_var_shortname.
+    :param region: Name of the region the series represents.
+
+    Outputs:
+    :param result: None. The figure is drawn by the rest of the function.
     '''
     # Get the variable short name
     sname = get_var_shortname(variable)
@@ -1313,10 +1343,30 @@ def make_drought_fingerprint_plot(timeseries, timeseries_prediction, times,
 
     # Functions to convert between the primary and secondary x-axes
     def accum_days_to_datetimes(x, initial_day):
+        '''
+        Convert an accumulated-day tick to a matplotlib date number.
+
+        Inputs:
+        :param x: Accumulated-day position on the secondary axis.
+        :param initial_day: Datetime used as the origin of that axis.
+
+        Outputs:
+        :param date_num: Matplotlib date number for x.
+        '''
         return -1*(x + mdates.date2num(initial_day))
         # return mdates.num2date(mdates.date2num(start) - x)
     
     def datetimes_to_accum_days(y, initial_day):
+        '''
+        Convert a matplotlib date number to an accumulated-day tick.
+
+        Inputs:
+        :param y: Matplotlib date number.
+        :param initial_day: Datetime used as the origin of the accumulated-day axis.
+
+        Outputs:
+        :param accum_days: Accumulated-day position for y.
+        '''
         return -1*(y - mdates.date2num(initial_day))
         # return mdates.date2num(start) - mdates.date2num(x)
 
@@ -1420,9 +1470,17 @@ def make_drought_fingerprint_plot(timeseries, timeseries_prediction, times,
 
 def make_fingerprint_plot(timeseries, times, start, variable = 'precipitation', region = 'east africa'):
     '''
-    Make the drought fingerprint plot
+    Make a drought fingerprint plot of an observed time series.
 
-    Fix ticks and colors
+    Inputs:
+    :param timeseries: Observed series to plot.
+    :param times: Datetime label for each time in timeseries.
+    :param start: Start date of the plotted fingerprint.
+    :param variable: Variable name passed to get_var_shortname.
+    :param region: Name of the region the series represents.
+
+    Outputs:
+    :param result: None. The figure is drawn by the rest of the function.
     '''
     # Get the variable short name
     sname = get_var_shortname(variable)
@@ -1539,10 +1597,30 @@ def make_fingerprint_plot(timeseries, times, start, variable = 'precipitation', 
 
     # Functions to convert between the primary and secondary x-axes
     def accum_days_to_datetimes(x, initial_day):
+        '''
+        Convert an accumulated-day tick to a matplotlib date number.
+
+        Inputs:
+        :param x: Accumulated-day position on the secondary axis.
+        :param initial_day: Datetime used as the origin of that axis.
+
+        Outputs:
+        :param date_num: Matplotlib date number for x.
+        '''
         return -1*(x + mdates.date2num(initial_day))
         # return mdates.num2date(mdates.date2num(start) - x)
     
     def datetimes_to_accum_days(y, initial_day):
+        '''
+        Convert a matplotlib date number to an accumulated-day tick.
+
+        Inputs:
+        :param y: Matplotlib date number.
+        :param initial_day: Datetime used as the origin of the accumulated-day axis.
+
+        Outputs:
+        :param accum_days: Accumulated-day position for y.
+        '''
         return -1*(y - mdates.date2num(initial_day))
         # return mdates.date2num(start) - mdates.date2num(x)
 
